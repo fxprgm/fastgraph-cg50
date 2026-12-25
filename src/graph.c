@@ -7,6 +7,7 @@
 #include "num.h"
 #include "plot.h"
 #include "prof.h"
+#include "statplot.h"
 #include <gint/keyboard.h>
 #include <math.h>
 #include <stdio.h>
@@ -20,6 +21,7 @@ static char msg[50];            /* shown until the next key */
 static uint16_t *snapshot;      /* the plot without the overlay, if there is memory for it */
 static timing_t timing;
 static bool fine;               /* the plot shown is the fine one */
+static bool split;              /* a table is beside the plot */
 
 static void fmt_ms(char *buf, uint32_t us)
 {
@@ -30,7 +32,7 @@ static void fmt_ms(char *buf, uint32_t us)
 static void benchmark(const view_t *v)
 {
 	timing_t t;
-	uint32_t sum = 0, best = 0xffffffff, grid = 0, eq[NEQ] = {0};
+	uint32_t sum = 0, best = 0xffffffff, grid = 0, stat = 0, eq[NEQ] = {0};
 	int points = 0;
 	t.lcd_us = 0;
 	/* about two seconds of it */
@@ -43,6 +45,7 @@ static void benchmark(const view_t *v)
 			best = t.plot_us;
 		points = t.points;
 		grid += t.grid_us;
+		stat += t.stat_us;
 		for (int k = 0; k < NEQ; k++)
 			eq[k] += t.eq_us[k];
 	}
@@ -59,7 +62,7 @@ static void benchmark(const view_t *v)
 	fmt_ms(fr, frame);
 	uint32_t evals = sum ? (uint64_t)points * N * 1000000 / sum : 0;
 
-	int shown = 0;
+	int shown = splots_any();
 	for (int k = 0; k < NEQ; k++)
 		shown += eqs[k].on && eqs[k].ok;
 	int x1 = 24, y1 = 12, x2 = SCREEN_W - 24, y2 = y1 + (8 + shown) * LINE_H + 12;
@@ -85,6 +88,11 @@ static void benchmark(const view_t *v)
 		char name[24];
 		snprintf(name, sizeof name, "%.15s", eqs[k].text);
 		dprint(x1 + 10, y, palette[eqs[k].color], "Y%d     %s ms  %s", k + 1, avg, name);
+		y += LINE_H;
+	}
+	if (splots_any()) {
+		fmt_ms(avg, stat / N);
+		dprint(x1 + 10, y, C_BLACK, "data   %s ms", avg);
 		y += LINE_H;
 	}
 	y += 4;
@@ -113,6 +121,12 @@ static struct {
 	int other;              /* the area's second curve, or -1 for the x axis */
 	double from, to;
 } tr;
+
+/* Trace on a statistics plot; then the other one is off */
+static struct {
+	bool on;
+	int plot, k;            /* splots[], and which of its stops */
+} dt;
 
 static void list_curves(const view_t *v)
 {
@@ -171,6 +185,13 @@ static void point(int c, double t, int order, double x[3], double y[3])
 static bool cursor(const view_t *v, double *x, double *y)
 {
 	double px[3], py[3];
+	if (dt.on) {
+		stop_t s;
+		splot_stop(dt.plot, dt.k, &s);
+		*x = s.x;
+		*y = s.py < 0 ? s.y : (v->ymin + v->ymax) / 2;
+		return *x >= v->xmin && *x <= v->xmax && *y >= v->ymin && *y <= v->ymax;
+	}
 	if (!tr.on)
 		return false;
 	point(tr.cur, tr.x, 0, px, py);
@@ -230,6 +251,7 @@ static bool trace_on(const view_t *v)
 	if (!tr.on || (is_function(tr.cur) && !(tr.x >= v->xmin && tr.x <= v->xmax)))
 		trace_home(v);
 	tr.on = true;
+	dt.on = false;
 	return true;
 }
 
@@ -240,8 +262,42 @@ static void trace_off(void)
 	tr.label[0] = 0;
 }
 
+/* The next statistics plot after i that can be traced; false if there is none */
+static bool data_trace(int i, int dir)
+{
+	for (i += dir; i >= 0 && i < NPLOTS; i += dir) {
+		int n = splots[i].on ? splot_stops(&splots[i]) : 0;
+		if (!n)
+			continue;
+		trace_off();
+		dt.on = true;
+		dt.plot = i;
+		/* a box plot's median */
+		dt.k = splots[i].type != P_BOX && splots[i].type != P_BOX_OUTLIERS ? 0 : n / 2;
+		return true;
+	}
+	return false;
+}
+
+/* From a statistics plot to the next one, or to a curve */
+static void data_trace_next(const view_t *v, int dir)
+{
+	if (data_trace(dt.plot, dir))
+		return;
+	if (ncurves) {
+		tr.cur = dir > 0 ? 0 : ncurves - 1;
+		trace_on(v);
+	}
+	else
+		data_trace(dir > 0 ? -1 : NPLOTS, dir);
+}
+
 static void trace_curve(const view_t *v, int dir)
 {
+	/* the statistics plots come after the last curve; but the table beside is for curves */
+	int to = tr.cur + dir;
+	if (!split && (to < 0 || to >= ncurves) && data_trace(dir > 0 ? -1 : NPLOTS, dir))
+		return;
 	bool was = is_function(tr.cur);
 	tr.cur = (tr.cur + dir + ncurves) % ncurves;
 	tr.label[0] = 0;
@@ -338,7 +394,6 @@ static void draw_sliders(int y)
 /* ---- The table beside the plot ---- */
 
 #define SPLIT_W 236
-static bool split;
 
 static void draw_table(const view_t *v)
 {
@@ -504,8 +559,21 @@ static void fmt_line(char *buf, double m, double b, double h)
 			no_b || t[0] == '-' ? "" : "+", no_b ? "" : t);
 }
 
+/* The trace cursor: a cross; at the edge when the point is above or below the window */
+static void cross(int px, int py, uint16_t color)
+{
+	int cy = py < 0 ? 0 : py >= PLOT_H ? PLOT_H - 1 : py;
+	clip_rect(px - 7, cy - 1, px + 7, cy + 1, C_WHITE);
+	clip_rect(px - 1, cy - 7, px + 1, cy + 7, C_WHITE);
+	clip_rect(px - 6, cy, px + 6, cy, C_BLACK);
+	clip_rect(px, cy - 6, px, cy + 6, C_BLACK);
+	clip_rect(px - 2, cy - 2, px + 2, cy + 2, C_BLACK);
+	clip_rect(px - 1, cy - 1, px + 1, cy + 1, color);
+}
+
 static void overlay(const view_t *v)
 {
+	stop_t stop;
 	char a[40], b[40], c[40], left[80], right[120];
 	double X[3] = {0}, Y[3] = {0}, w = v->xmax - v->xmin, h = v->ymax - v->ymin, m = 0;
 	int lines = (msg[0] ? 1 : 0) + (sl.on ? 2 : 0), py = -1;
@@ -538,15 +606,15 @@ static void overlay(const view_t *v)
 					py_of(v, Y[0] + m * (v->xmax - X[0])), 1, C_BLACK);
 			else if (tr.tangent && X[1] == 0)
 				clip_rect(px, 0, px, PLOT_H - 1, C_BLACK);
-			/* a cross; at the edge when the point is above or below the window */
-			int cy = py < 0 ? 0 : py >= PLOT_H ? PLOT_H - 1 : py;
-			clip_rect(px - 7, cy - 1, px + 7, cy + 1, C_WHITE);
-			clip_rect(px - 1, cy - 7, px + 1, cy + 7, C_WHITE);
-			clip_rect(px - 6, cy, px + 6, cy, C_BLACK);
-			clip_rect(px, cy - 6, px, cy + 6, C_BLACK);
-			clip_rect(px - 2, cy - 2, px + 2, cy + 2, C_BLACK);
-			clip_rect(px - 1, cy - 1, px + 1, cy + 1, color);
+			cross(px, py, color);
 		}
+	}
+	if (dt.on) {
+		splot_stop(dt.plot, dt.k, &stop);
+		lines++;
+		defined = true;
+		py = stop.py < 0 ? py_of(v, stop.y) : stop.py;
+		cross(px_of(v, stop.x), py, palette[splots[dt.plot].color]);
 	}
 	if (!lines)
 		return;
@@ -557,6 +625,10 @@ static void overlay(const view_t *v)
 		y = 0;
 	if (msg[0]) {
 		readout(y, msg, C_RED, "");
+		y += LINE_H;
+	}
+	if (dt.on) {
+		readout(y, stop.left, palette[splots[dt.plot].color], stop.right);
 		y += LINE_H;
 	}
 	if (tr.on) {
@@ -694,9 +766,12 @@ static bool show_x(view_t *v, double x)
 	return set_view(v, &to, false);
 }
 
-/* The y range that shows the functions; or, if there are only curves in t, both ranges */
+/* The window that shows the statistics plots; without them the y range that shows the functions; or, if there are only curves in t, both ranges */
 static bool fit(view_t *v)
 {
+	view_t data = *v;
+	if (splots_fit(&data, legend_lines()))
+		return set_view(v, &data, true);
 	enum { STEPS = 200, MAX = 3000 };
 	static float xs[MAX], ys[MAX];
 	int n = 0;
@@ -1074,13 +1149,14 @@ static bool analyze_menu(const view_t *v)
 	return false;
 }
 
-static bool view_menu(const view_t *v)
+static bool view_menu(const view_t *v, bool *statistics)
 {
-	enum { SLIDERS, SPLIT, TABLE, GRID, LEGEND, TIME, BENCH, N };
+	enum { SLIDERS, SPLIT, TABLE, GRID, LEGEND, TIME, BENCH, STATISTICS, N };
 	const menu_item_t items[N] = {
 		{"Sliders", "VARS", -1, 0}, {"Table beside", NULL, split, 0}, {"Full table", NULL, -1, 0},
 		{"Grid", NULL, show_grid, 0}, {"Legend", NULL, show_legend, 0},
 		{"Redraw time", NULL, show_time, 0}, {"Benchmark", NULL, -1, 0},
+		{"Statistics", "OPTN", -1, 0},
 	};
 	switch (menu(3, items, N)) {
 	case SLIDERS:
@@ -1100,6 +1176,7 @@ static bool view_menu(const view_t *v)
 	case LEGEND: show_legend = !show_legend; return true;
 	case TIME:   show_time = !show_time; return true;
 	case BENCH:  benchmark(v); return true;
+	case STATISTICS: *statistics = true; return false;
 	}
 	return false;
 }
@@ -1273,7 +1350,7 @@ static void display(const view_t *v)
 	if (split)
 		draw_table(v);
 	fkey_bar(sl.on ? slider_tabs : tabs);
-	if (sl.on ? sl.playing : tr.on)
+	if (sl.on ? sl.playing : tr.on || dt.on)
 		fkey_tab(0, sl.on ? "STOP" : tabs[0], true);
 	if (sl.on && !sl.playing)
 		fkey_tab(0, slider_tabs[0], false);
@@ -1291,7 +1368,7 @@ static void draw_plot(const view_t *v, bool f)
 		memcpy(snapshot, gint_vram, SCREEN_W * PLOT_H * 2);
 }
 
-void graph_screen(view_t *v)
+screen_t graph_screen(view_t *v, bool fit_data)
 {
 	bool draw = true;
 	int held = 0;
@@ -1303,6 +1380,13 @@ void graph_screen(view_t *v)
 	/* The equations may have been edited: curves are found again by their numbers */
 	int before = ncurves;
 	list_curves(v);
+	if (fit_data) {
+		fit(v);
+		trace_off();
+		dt.on = false;
+	}
+	if (dt.on && !(splots[dt.plot].on && dt.k < splot_stops(&splots[dt.plot])))
+		dt.on = false;
 	if (!ncurves) {
 		trace_off();
 		split = false;
@@ -1377,6 +1461,19 @@ void graph_screen(view_t *v)
 			if (trace_key(v, ev, held, &draw))
 				continue;
 		}
+		else if (dt.on && (ev.key == KEY_LEFT || ev.key == KEY_RIGHT)) {
+			int n = splot_stops(&splots[dt.plot]);
+			stop_t s;
+			dt.k += (ev.key == KEY_LEFT ? -1 : 1) * (held > 25 ? 3 : 1);
+			dt.k = dt.k < 0 ? 0 : dt.k >= n ? n - 1 : dt.k;
+			splot_stop(dt.plot, dt.k, &s);
+			draw = show_x(v, s.x);
+			continue;
+		}
+		else if (dt.on && (ev.key == KEY_UP || ev.key == KEY_DOWN)) {
+			data_trace_next(v, ev.key == KEY_UP ? -1 : 1);
+			continue;
+		}
 		else {
 			switch (ev.key) {
 			case KEY_LEFT:  draw = pan(v, -0.1, 0); continue;
@@ -1389,7 +1486,9 @@ void graph_screen(view_t *v)
 			continue;
 		switch (ev.key) {
 		case KEY_F1:
-			if (tr.on) {
+			if (dt.on)
+				dt.on = false;
+			else if (tr.on) {
 				trace_off();
 				if (split) {
 					split = false;
@@ -1397,12 +1496,20 @@ void graph_screen(view_t *v)
 					draw = true;
 				}
 			}
-			else
+			else if (ncurves || !data_trace(-1, 1))
 				trace_on(v);
 			break;
 		case KEY_F2: draw = zoom_menu(v); break;
 		case KEY_F3: draw = analyze_menu(v); break;
-		case KEY_F4: draw = view_menu(v); break;
+		case KEY_F4: {
+			bool statistics = false;
+			draw = view_menu(v, &statistics);
+			if (statistics)
+				return S_DATA;
+			break;
+		}
+		case KEY_OPTN:
+			return S_DATA;
 		case KEY_F5: next_point(v, 1); break;
 		case KEY_VARS: sliders_on(); break;
 		case KEY_DEL:
@@ -1432,11 +1539,13 @@ void graph_screen(view_t *v)
 			}
 			else if (tr.on)
 				trace_off();
+			else if (dt.on)
+				dt.on = false;
 			else
-				return;
+				return S_LIST;
 			break;
 		case KEY_F6:
-			return;
+			return S_LIST;
 		}
 	}
 }

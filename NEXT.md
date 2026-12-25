@@ -2,12 +2,17 @@
 
 The features chosen from the graph apps of the TI-Nspire CX II and the HP Prime are all in: menus,
 trace, points of interest, analysis, zooms, sliders, references and derivatives, limits, families,
-tables, tangents, polar and parametric curves, relations and inequalities, slope fields.
+tables, tangents, polar and parametric curves, relations and inequalities, slope fields, statistics
+plots and regressions.
 
 **To do on a real calculator** (tested so far on a computer and in an emulator)
 
 - Measure the README's speed table again.
 - See how sliders, trace and the coarse-then-fine drawing of relations feel.
+- Statistics: type a list of 10 or 20 numbers quickly and see that none is lost; draw a scatter plot
+  and go through the regression models; time a sine regression (in the emulator: at once for 13
+  points, about 2 seconds for 200); leave with MENU, open another app, come back and see that the
+  data are there; copy `FastGraph.csv` to a computer and an edited one back.
 
 **Ideas**
 
@@ -15,5 +20,7 @@ tables, tangents, polar and parametric curves, relations and inequalities, slope
 - A second solution on a slope field; choosing which field "Solution of y'" changes when there
   are several (it takes the first one).
 - Faster relations: `y<sin(x)` evaluates sin(x) again for every row of the grid.
+- Statistics: a list computed from others (`L3=ln(L2)`), normal probability plots, a normal curve
+  over a histogram, median-median lines, confidence intervals and tests, distributions.
 
-Left out: 3D, geometry, statistics plots, conic analysis, sequences.
+Left out: 3D, geometry, conic analysis, sequences.

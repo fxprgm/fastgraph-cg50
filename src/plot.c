@@ -3,6 +3,7 @@
 #include "plot.h"
 #include "num.h"
 #include "prof.h"
+#include "statplot.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,12 +52,13 @@ static void grid_and_axes(const view_t *v)
 	float py0 = (v->ymax - ky0 * sty) * PLOT_H / (v->ymax - v->ymin) + 0.5;
 	float dpx = stx * plot_w / (v->xmax - v->xmin), dpy = sty * PLOT_H / (v->ymax - v->ymin);
 
+	bool no_y = splots_no_y();
 	if (show_grid) {
 		for (int k = kx0; k <= kx1; k++) {
 			int px = (int)(px0 + (k - kx0) * dpx);
 			clip_rect(px, 0, px, PLOT_H - 1, C_GRID);
 		}
-		for (int k = ky0; k <= ky1; k++) {
+		for (int k = ky0; k <= ky1 && !no_y; k++) {
 			int py = (int)(py0 - (k - ky0) * dpy);
 			clip_rect(0, py, plot_w - 1, py, C_GRID);
 		}
@@ -85,7 +87,7 @@ static void grid_and_axes(const view_t *v)
 	}
 	int lx = ax < 0 ? 3 : ax > plot_w - 40 ? plot_w - 3 : ax + 4;
 	int halign = ax > plot_w - 40 ? DTEXT_RIGHT : DTEXT_LEFT;
-	for (int k = ky0; k <= ky1; k++) {
+	for (int k = ky0; k <= ky1 && !no_y; k++) {
 		int py = (int)(py0 - (k - ky0) * dpy);
 		if (!k || py < 6 || py > PLOT_H - 6)
 			continue;
@@ -523,6 +525,25 @@ bool plot_has_relations(void)
 	return false;
 }
 
+int legend_lines(void)
+{
+	int n = 0;
+	for (int i = 0; i < NEQ; i++)
+		n += eqs[i].on && eqs[i].ok;
+	for (int i = 0; i < NPLOTS; i++)
+		n += splot_shown(&splots[i]);
+	return show_legend ? n : 0;
+}
+
+static void legend_line(int y, const char *text, uint16_t color)
+{
+	int w, h;
+	dsize(text, NULL, &w, &h);
+	drect(4, y - 1, 4 + 18 + w + 4, y + LINE_H - 2, C_WHITE);
+	drect(6, y + 4, 18, y + 8, color);
+	dtext(22, y, color, text);
+}
+
 static void legend(void)
 {
 	int y = 13, fit = (plot_w - 40) / 8;        /* the redraw time is above */
@@ -539,13 +560,16 @@ static void legend(void)
 			strcpy(buf, e->text);
 		if ((int)strlen(buf) > fit)
 			strcpy(buf + fit - 2, "..");
-		int w, h;
-		dsize(buf, NULL, &w, &h);
-		drect(4, y - 1, 4 + 18 + w + 4, y + LINE_H - 2, C_WHITE);
-		drect(6, y + 4, 18, y + 8, palette[e->color]);
-		dtext(22, y, palette[e->color], buf);
+		legend_line(y, buf, palette[e->color]);
 		y += LINE_H;
 	}
+	for (int i = 0; i < NPLOTS; i++)
+		if (splot_shown(&splots[i])) {
+			char buf[20];
+			splot_label(buf, i);
+			legend_line(y, buf, palette[splots[i].color]);
+			y += LINE_H;
+		}
 }
 
 void plot_render(const view_t *v, timing_t *t, bool fine)
@@ -561,6 +585,10 @@ void plot_render(const view_t *v, timing_t *t, bool fine)
 	t->points = 0;
 	for (int i = 0; i < NEQ; i++)
 		t->eq_us[i] = 0;
+	splots_draw(v, true);
+	uint32_t ts = prof_now();
+	t->stat_us = prof_us(t1, ts);
+	t1 = ts;
 	for (unsigned k = 0; k < sizeof order; k++)
 		for (int i = 0; i < NEQ; i++) {
 			const equation_t *e = &eqs[i];
@@ -574,6 +602,8 @@ void plot_render(const view_t *v, timing_t *t, bool fine)
 			t->eq_us[i] = prof_us(t1, t2);
 			t1 = t2;
 		}
+	splots_draw(v, false);
+	t->stat_us += prof_us(t1, prof_now());
 	if (show_legend)
 		legend();
 	t->plot_us = prof_us(t0, prof_now());

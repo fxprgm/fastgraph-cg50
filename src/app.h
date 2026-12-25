@@ -33,5 +33,11 @@ extern font_t font_8x13b;
 void config_load(void);
 void config_save(void);
 
-void list_screen(void);       /* the Y= list; returns when the user asks for the graph */
-void graph_screen(view_t *v); /* returns when the user goes back to the list */
+/* Turns off the equations that FastGraph starts with, unless they were changed */
+void examples_off(void);
+
+/* The screens; each returns the one to go to. S_GRAPH_FIT: the graph, in a window that shows the
+   data. */
+typedef enum { S_LIST, S_GRAPH, S_GRAPH_FIT, S_DATA } screen_t;
+screen_t list_screen(void);     /* the Y= list */
+screen_t graph_screen(view_t *v, bool fit_data);

@@ -7,6 +7,7 @@ typedef struct {
 	uint32_t lcd_us;    /* VRAM to the display */
 	uint32_t grid_us;   /* background, grid, axes and labels */
 	uint32_t eq_us[NEQ];/* each curve */
+	uint32_t stat_us;   /* the statistics plots */
 	int points;         /* expression evaluations */
 } timing_t;
 
@@ -15,6 +16,8 @@ extern bool show_grid, show_legend;
 /* Everything above the F-key labels, plot_w wide; fills in all of t but lcd_us. Relations are
    drawn on a coarse grid of cells first, which is fast; fine: on a finer one. */
 void plot_render(const view_t *v, timing_t *t, bool fine);
+/* How many lines the legend has; 0 if it's off */
+int legend_lines(void);
 /* Whether a relation is shown, so that a fine drawing would differ */
 bool plot_has_relations(void);
 

@@ -9,7 +9,7 @@
 #include "expr.h"
 
 #define NEQ EXPR_REFS
-#define TEXT_MAX 90
+#define TEXT_MAX 120
 
 typedef enum { K_FUNCTION, K_POLAR, K_PARAMETRIC, K_RELATION, K_SLOPES } kind_t;
 typedef enum { R_EQUAL, R_LESS, R_LESS_EQUAL, R_GREATER, R_GREATER_EQUAL } relation_t;

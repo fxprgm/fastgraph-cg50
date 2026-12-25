@@ -16,6 +16,9 @@ set(SOURCES
   src/eqn.c
   src/view.c
   src/analyze.c
+  src/stat.c
+  src/statplot.c
+  src/data.c
   src/num.c
   src/input.c
   src/prof.c

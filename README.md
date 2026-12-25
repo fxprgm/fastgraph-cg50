@@ -3,8 +3,8 @@
 FastGraph is a graphing add-in for the Casio fx-CG50, written with
 [gint](https://git.planet-casio.com/Lephenixnoir/gint). It graphs functions, polar and
 parametric curves, equations and inequalities in x and y, and slope fields; changes them live
-with sliders; finds roots, extrema, intersections and areas; and shows how long every redraw
-takes. The calculator's CPU has no floating-point unit, so FastGraph compiles each expression
+with sliders; finds roots, extrema, intersections and areas; plots data and fits curves to
+them; and shows how long every redraw takes. The calculator's CPU has no floating-point unit, so FastGraph compiles each expression
 to a small bytecode and evaluates it with its own single-precision float arithmetic written in
 integer code, which is much faster than the compiler's generic soft-float routines.
 
@@ -37,6 +37,18 @@ from an emulator and do not match a real calculator (see [Speed](#speed)).*
 
 *The table beside the graph, and a tangent.*
 
+![Points with an exponential curve through them](docs/images/regression.png)
+
+*Data as a scatter plot, with an exponential regression stored as Y5.*
+
+![The regression screen: model, lists, coefficients, r and r^2](docs/images/regress.png)
+
+*The regression screen. LEFT and RIGHT go through the models.*
+
+![Two box plots, one with an outlier](docs/images/boxplots.png)
+
+*Box plots of two lists.*
+
 ![The Y= list: six rows with colour, line width and on/off state](docs/images/list.png)
 
 *The equation list, with the menu of curve types. Each row has a colour, a line width (1 to 6
@@ -59,13 +71,16 @@ pixels) and an on/off switch.*
 - Trace: a cursor that moves along a curve in round steps, or goes to a number you type.
 - Roots, minima and maxima, intersections, inflections, the slope and areas, computed in
   double precision from exact derivatives. One key steps through all the points of interest.
+- Statistics: six lists of data; scatter, line, histogram and box plots; nine regressions, from
+  linear to sine and logistic, stored as an equation and drawn over the data; mean, standard
+  deviations and quartiles.
 - Vertical asymptotes (`tan(x)`, `1/x`) are detected and not joined across.
 - Every redraw shows its time in milliseconds and the frame rate.
 - A benchmark (in the View menu) redraws the graph many times and reports the
   average and best time, the frame time including the screen transfer,
   evaluations per second, and the time of the grid and of each curve.
-- The equations and sliders are saved in `FastGraph.txt` in the storage memory and loaded at
-  start.
+- The equations, sliders and plots are saved in `FastGraph.txt` in the storage memory, the data in
+  `FastGraph.csv`, and loaded at start.
 
 ## Install
 
@@ -95,6 +110,7 @@ graph goes back to the list. MENU returns to the calculator's main menu.
 | F4 or DEL | Clear the row |
 | F5 | Start an equation of another type: polar, parametric, relation, slope field |
 | F6 | Draw the graph (this also saves the equations) |
+| OPTN | The data and statistics |
 
 ### Editor
 
@@ -130,10 +146,11 @@ EXIT cancels the edit.
 | F1 TRACE | Trace on/off |
 | F2 ZOOM | The zoom menu |
 | F3 ANALYZE | The analysis menu |
-| F4 VIEW | Sliders, tables; grid, legend and redraw time on/off; the benchmark |
+| F4 VIEW | Sliders, tables; grid, legend and redraw time on/off; the benchmark; statistics |
 | F5 POINTS | Go to the next point of interest to the right (SHIFT F5: to the left) |
 | F6 LIST | Back to the list |
 | VARS | The sliders |
+| OPTN | The data and statistics |
 | EXIT | One step back: close the area, the table, trace, then the graph |
 
 In a menu, press the item's digit, or choose with UP, DOWN and EXE.
@@ -175,7 +192,7 @@ type a number to go to that x; F1 sets the step, F2 and F3 make it finer or coar
 |---|---|
 | Box | Two opposite corners, chosen with the arrows and EXE |
 | In, Out, X in, X out, Y in, Y out | By 1.5, on both axes or one |
-| Fit | The y range that shows the functions (leaving out what goes off to a pole); with only polar and parametric curves, all of them |
+| Fit | All the data, if a statistics plot is on. Else the y range that shows the functions (leaving out what goes off to a pole); with only polar and parametric curves, all of them |
 | Square | The y scale made equal to the x scale |
 | Trig | x from -2pi to 2pi, labelled in multiples of pi |
 | Standard | x from -10 to 10, square |
@@ -184,6 +201,69 @@ type a number to go to that x; F1 sets the step, F2 and F3 make it finer or coar
 
 A window can't be made smaller than single precision can draw (about 1/10000 of its distance
 from 0): "Zoom limit".
+
+### Statistics
+
+OPTN on the equation list or the graph opens the table of data: six lists, L1 to L6, of up to 200
+values. A row is one observation.
+
+| Key | Action |
+|---|---|
+| A number, then EXE | Enter it and go down. It may be an expression such as `2/3` |
+| EXE | Edit the value |
+| Arrows; SHIFT UP, SHIFT DOWN | Move; to the top, to the end |
+| DEL, SHIFT DEL | Remove the value; insert a 0 |
+| F1 PLOTS | The statistics plots |
+| F2 REGRESS | Regressions |
+| F3 1-VAR | One-variable statistics |
+| F4 SORT | Sort by this list; lists of the same length move along |
+| F5 CLEAR | Clear this list, or all |
+| F6 DRAW | Draw the plots, in a window that shows all the data |
+
+If no plot is on yet, F6 turns one on: a scatter plot of the first two lists, or a histogram if
+there is only one. The first plot also turns off the example equations that FastGraph starts with.
+
+**Plots** (F1). Three plots, P1 to P3. F1 changes the colour, F2 the type, F3 turns it on or off, F4
+and F5 (SHIFT: backwards) choose the lists.
+
+| Type | Shows |
+|---|---|
+| Scatter, Line | Points of two lists; joined in the order of the rows |
+| Histogram | One list, or values with their frequencies in another. The bins are chosen automatically; EXE sets their width and start. A bin includes its left end, not its right one |
+| Box plot | Minimum, quartiles, median, maximum |
+| Box, outliers | The same, with values more than 1.5 (Q3-Q1) from the quartiles as dots |
+
+Trace works on the plots too: LEFT and RIGHT go to the next point, bar or quartile, UP and DOWN to
+the next curve or plot.
+
+**Regressions** (F2). Choose the model and the lists with the arrows. F6 stores the curve in a free
+equation and draws it over a scatter plot of the data; the next model then replaces it. From there
+everything that works on `y=f(x)` works on it: type a number while tracing to predict a value. F1
+stores it in an equation you choose, F2 stores the residuals y-f(x) in a list.
+
+| Model | Formula | |
+|---|---|---|
+| Linear, Quadratic, Cubic, Quartic | `ax+b` ... `ax^4+bx^3+cx^2+dx+e` | |
+| Logarithmic | `a+b*ln(x)` | x > 0 |
+| Exponential | `a*b^x` | y > 0 |
+| Power | `a*x^b` | x > 0, y > 0 |
+| Sine | `a*sin(bx+c)+d` | At least 5 points; radians; up to 50 periods. No first guess is needed |
+| Logistic | `c/(1+a*e^(-bx))` | Needs data that level off |
+
+As on other calculators, the exponential and power models are fitted as straight lines through the
+logarithms, and their r and r^2 are those of the lines. For the others r^2 is 1 - (sum of squared
+residuals) / (sum of squares around the mean). When x is large, such as years, the equation is
+written around the middle of the data, as in `0.5(x-2010)^3+...`: it is the same curve, without the
+rounding errors of large powers. The screen always shows the usual coefficients.
+
+**One-variable statistics** (F3): n, mean, sums, standard deviations (s with n-1, sigma with n),
+quartiles. The quartiles are the medians of the lower and the upper half, without the middle value
+if n is odd. F1 and F2 draw a histogram or a box plot of the list.
+
+**The file.** The data are in `FastGraph.csv`, one column for each list, and are saved when you leave
+the table. You can open it in a spreadsheet, or put your own there: separated by commas, semicolons
+or tabs, with decimal points; a first line of names is skipped. A missing value is shown as `-`,
+and its row is left out. Only the first 200 rows are read, and saving then writes only those.
 
 ### Expressions
 
@@ -222,7 +302,7 @@ In functions:
   is base 10 and `ln` is the natural logarithm.
 - Constants: `pi` and `e`.
 - A leading `y=` is accepted and ignored. Spaces are ignored. An expression can
-  be up to 90 characters long.
+  be up to 120 characters long.
 
 Curves are drawn in single precision, with functions accurate to a relative error of
 about 1e-6. Trace and the analysis compute in double precision and show 9 digits.
@@ -254,12 +334,14 @@ fxsdk build-cg
 
 This produces `FastGraph.g3a`. fxconv needs Python with Pillow to convert the font.
 
-The float arithmetic, the expression compiler and the analysis can be tested on a computer:
+The float arithmetic, the expression compiler, the analysis and the statistics can be tested on a
+computer:
 
 ```
 cc -O1 -o test_ff tools/test_ff.c -lm && ./test_ff
 cc -O1 -o test_expr tools/test_expr.c -lm && ./test_expr
 cc -O1 -o test_analyze tools/test_analyze.c -lm && ./test_analyze
+cc -O1 -o test_stat tools/test_stat.c -lm && ./test_stat
 ```
 
 The font is X.org's misc-fixed 8x13B (public domain, in `tools/fonts/`);

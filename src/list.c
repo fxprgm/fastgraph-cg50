@@ -65,7 +65,7 @@ static void draw(int editing, const char *buf, int cursor, int scroll, const cha
 	drect(0, 0, SCREEN_W - 1, TITLE_H - 1, C_TITLE);
 	dtext(8, 4, C_WHITE, "FastGraph");
 	dtext_opt(SCREEN_W - 8, 4, C_RGB(20, 22, 28), C_NONE, DTEXT_RIGHT, DTEXT_TOP,
-		editing ? "EXE: ok  EXIT: cancel" : "EXE: edit  F6: graph", -1);
+		editing ? "EXE: ok  EXIT: cancel" : "EXE: edit  OPTN: statistics", -1);
 
 	for (int i = 0; i < NEQ; i++)
 		draw_row(i, i == sel, editing && i == sel ? buf : NULL, cursor, scroll);
@@ -120,12 +120,14 @@ static void edit(const char *text, const char *first, const char *hint)
 	}
 }
 
-/* The kinds of curve: a choice starts a new equation with its left side, and an example */
-static void type_menu(void)
+/* The kinds of curve: a choice starts a new equation with its left side, and an example. true: the
+   data of the statistics were chosen instead */
+static bool type_menu(void)
 {
 	static const menu_item_t items[] = {
 		{"Function y=f(x)", NULL, -1, 0}, {"Polar r=f(t)", NULL, -1, 0}, {"Parametric x(t),y(t)", NULL, -1, 0},
 		{"Relation = < >", NULL, -1, 0}, {"Slope field y'=f(x,y)", NULL, -1, 0},
+		{"Statistics", "OPTN", -1, 0},
 	};
 	static const char *const start[][2] = {
 		{"", "a*sin(x)   x^2|0<x<3   {1,2,3}x   Y1'"},
@@ -135,12 +137,13 @@ static void type_menu(void)
 		{"y'=", "y'=x-y     y'=x-y|0,1 through (0,1)"},
 	};
 	fkey_tab(4, "TYPE", true);
-	int k = popup(4, items, 5);
-	if (k >= 0)
+	int k = popup(4, items, 6);
+	if (k >= 0 && k < 5)
 		edit(start[k][0], NULL, start[k][1]);
+	return k == 5;
 }
 
-void list_screen(void)
+screen_t list_screen(void)
 {
 	for (;;) {
 		draw(0, NULL, 0, 0, NULL, NULL);
@@ -182,10 +185,13 @@ void list_screen(void)
 			eqs_compile();
 			break;
 		case KEY_F5:
-			type_menu();
+			if (type_menu())
+				return S_DATA;
 			break;
+		case KEY_OPTN:
+			return S_DATA;
 		case KEY_F6:
-			return;
+			return S_GRAPH;
 		}
 	}
 }
