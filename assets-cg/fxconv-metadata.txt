@@ -1,6 +1,0 @@
-font8x13b.png:
-  type: font
-  name: font_8x13b
-  charset: print
-  grid.size: 8x13
-  char-spacing: 0

@@ -4,7 +4,7 @@ FastGraph is a graphing add-in for the Casio fx-CG50, written with
 [gint](https://git.planet-casio.com/Lephenixnoir/gint). It graphs functions, polar and
 parametric curves, equations and inequalities in x and y, and slope fields; changes them live
 with sliders; finds roots, extrema, intersections and areas; plots data and fits curves to
-them; and shows how long every redraw takes. The calculator's CPU has no floating-point unit, so FastGraph compiles each expression
+them; and shows how long every redraw takes. Curves and text are drawn with smooth edges. The calculator's CPU has no floating-point unit, so FastGraph compiles each expression
 to a small bytecode and evaluates it with its own single-precision float arithmetic written in
 integer code, which is much faster than the compiler's generic soft-float routines.
 
@@ -17,7 +17,7 @@ from an emulator and do not match a real calculator (see [Speed](#speed)).*
 
 *The Analyze menu.*
 
-![The area between two curves, hatched, with its value](docs/images/area.png)
+![The area between two curves, shaded, with its value](docs/images/area.png)
 
 *The signed area between two curves, from one point of interest to another.*
 
@@ -74,6 +74,8 @@ pixels) and an on/off switch.*
 - Statistics: six lists of data; scatter, line, histogram and box plots; nine regressions, from
   linear to sine and logistic, stored as an equation and drawn over the data; mean, standard
   deviations and quartiles.
+- Smooth curves and text: the pixels at an edge are mixed with what is behind them, and curves are
+  placed to 1/32 of a pixel.
 - Vertical asymptotes (`tan(x)`, `1/x`) are detected and not joined across.
 - Every redraw shows its time in milliseconds and the frame rate.
 - A benchmark (in the View menu) redraws the graph many times and reports the
@@ -323,6 +325,12 @@ default view (396 points per curve, 792 per frame):
 
 The screen transfer takes about 11 ms per frame.
 
+These times are from before the smooth lines and text, which are not measured on a calculator yet.
+In an emulator, which counts instructions but not waits for memory, they take about a third longer
+to plot: 23.6 ms instead of 17.5 for `3sin(x)` and `x^2/4-3`, and 72.6 instead of 54.9 for the four
+examples. Curves that go up and down every few pixels, such as `sin(20x)`, take about three times as
+long.
+
 ## Building from source
 
 FastGraph is built with the [fxSDK](https://git.planet-casio.com/Lephenixnoir/fxsdk)
@@ -332,24 +340,26 @@ and gint (2.9 or later), with OpenLibm. With the SDK installed:
 fxsdk build-cg
 ```
 
-This produces `FastGraph.g3a`. fxconv needs Python with Pillow to convert the font.
+This produces `FastGraph.g3a`.
 
-The float arithmetic, the expression compiler, the analysis and the statistics can be tested on a
-computer:
+The float arithmetic, the expression compiler, the analysis, the statistics and the smooth lines can
+be tested on a computer:
 
 ```
 cc -O1 -o test_ff tools/test_ff.c -lm && ./test_ff
 cc -O1 -o test_expr tools/test_expr.c -lm && ./test_expr
 cc -O1 -o test_analyze tools/test_analyze.c -lm && ./test_analyze
 cc -O1 -o test_stat tools/test_stat.c -lm && ./test_stat
+cc -O1 -o test_ink tools/test_ink.c -lm && ./test_ink
 ```
 
-The font is X.org's misc-fixed 8x13B (public domain, in `tools/fonts/`);
-`tools/bdf2png.py` converts it to `assets-cg/font8x13b.png`. The menu icons are
-drawn by `tools/mkicon.py`.
+The font is [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (in `tools/fonts/`),
+drawn in two sizes into `src/font.inc` by `tools/mkfont.py`, which needs Python with Pillow. The
+menu icons are drawn by `tools/mkicon.py`.
 
 ## Licence
 
-GPL-3.0-or-later (see `LICENSE`). The font is X.org's misc-fixed 8x13B (public domain, see
-`tools/fonts/COPYING-misc-misc`). The released `FastGraph.g3a` also contains gint, fxlibc
+GPL-3.0-or-later (see `LICENSE`). The font, and the tables made from it in
+`src/font.inc`, are JetBrains Mono, copyright 2020 The JetBrains Mono Project Authors, under the SIL
+Open Font License 1.1 (see `tools/fonts/OFL-JetBrainsMono.txt`). The released `FastGraph.g3a` also contains gint, fxlibc
 (CC0) and parts of OpenLibm (MIT/BSD-style licences); their notices are in those projects.

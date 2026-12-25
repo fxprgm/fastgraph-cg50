@@ -1,4 +1,5 @@
 #include "statplot.h"
+#include "ink.h"
 #include "num.h"
 #include "plot.h"
 #include "stat.h"
@@ -17,6 +18,8 @@ bool splot_xy(const splot_t *p)
 {
 	return p->type == P_SCATTER || p->type == P_LINE;
 }
+
+#define DOT (7 * INK)   /* the size of a data point */
 
 static bool is_box(const splot_t *p)
 {
@@ -73,46 +76,26 @@ static uint16_t lighter(uint16_t c)
 	return ((c & 0xf7de) >> 1) + 0x7bef;
 }
 
-static void mark(int x, int y, int shape, uint16_t color)
+/* A data point; ink_flush() draws the dots */
+static void mark(const view_t *v, double x, double y, int shape, uint16_t color)
 {
-	if (x < -4 || y < -4 || x > plot_w + 4 || y > PLOT_H + 4)
+	/* in the window, or nearly */
+	double w = (v->xmax - v->xmin) / 32, h = (v->ymax - v->ymin) / 32;
+	if (x < v->xmin - w || x > v->xmax + w || y < v->ymin - h || y > v->ymax + h)
 		return;
-	switch (shape) {
-	case 0:         /* a dot */
-		clip_rect(x - 1, y - 3, x + 1, y + 3, color);
-		clip_rect(x - 2, y - 2, x + 2, y + 2, color);
-		clip_rect(x - 3, y - 1, x + 3, y + 1, color);
-		break;
-	case 1:         /* a square */
-		clip_rect(x - 3, y - 3, x + 3, y + 3, color);
-		clip_rect(x - 1, y - 1, x + 1, y + 1, C_WHITE);
-		break;
-	default:        /* a cross */
-		clip_rect(x - 3, y, x + 3, y, color);
-		clip_rect(x, y - 3, x, y + 3, color);
+	if (shape == 0) {
+		ink_disc(ink_x(v, x), ink_y(v, y), DOT);
+		return;
 	}
-}
-
-/* A line between two points, which may be far outside: cut at a frame around the window, so that
-   its slope stays right */
-static void segment(const view_t *v, double x1, double y1, double x2, double y2, uint16_t color)
-{
-	double w = v->xmax - v->xmin, h = v->ymax - v->ymin, a = 0, b = 1;
-	double from[4] = {x1 - (v->xmin - w / 8), v->xmax + w / 8 - x1, y1 - (v->ymin - h / 8), v->ymax + h / 8 - y1};
-	double go[4] = {x1 - x2, x2 - x1, y1 - y2, y2 - y1};    /* outwards */
-	for (int i = 0; i < 4; i++) {
-		if (go[i] == 0) {
-			if (from[i] < 0)
-				return;
-		}
-		else if (go[i] > 0)
-			b = fmin(b, from[i] / go[i]);
-		else
-			a = fmax(a, from[i] / go[i]);
+	int px = px_of(v, x), py = py_of(v, y);
+	if (shape == 1) {       /* a square */
+		clip_rect(px - 3, py - 3, px + 3, py + 3, color);
+		clip_rect(px - 1, py - 1, px + 1, py + 1, C_WHITE);
 	}
-	if (a <= b)
-		plot_line(px_of(v, x1 + a * (x2 - x1)), py_of(v, y1 + a * (y2 - y1)),
-			px_of(v, x1 + b * (x2 - x1)), py_of(v, y1 + b * (y2 - y1)), 2, color);
+	else {                  /* a cross */
+		clip_rect(px - 3, py, px + 3, py, color);
+		clip_rect(px, py - 3, px, py + 3, color);
+	}
 }
 
 static void draw_points(const view_t *v, int i)
@@ -122,9 +105,11 @@ static void draw_points(const view_t *v, int i)
 	int n = collect(p);
 	if (p->type == P_LINE)
 		for (int k = 1; k < n; k++)
-			segment(v, sx[k - 1], sy[k - 1], sx[k], sy[k], color);
+			plot_segment(v, sx[k - 1], sy[k - 1], sx[k], sy[k], 2);
+	ink_flush(color);
 	for (int k = 0; k < n; k++)
-		mark(px_of(v, sx[k]), py_of(v, sy[k]), i, color);
+		mark(v, sx[k], sy[k], i, color);
+	ink_flush(color);
 }
 
 static void draw_histogram(const view_t *v, const splot_t *p)
@@ -179,7 +164,8 @@ static void draw_box(const view_t *v, int i)
 	if (outliers)
 		for (int k = 0; k < n; k++)
 			if (sx[k] < o.lo || sx[k] > o.hi)
-				mark(px_of(v, sx[k]), y, 0, color);
+				ink_disc(ink_x(v, sx[k]), y * INK, DOT);
+	ink_flush(color);
 }
 
 void splots_draw(const view_t *v, bool histograms)

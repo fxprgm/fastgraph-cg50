@@ -136,8 +136,8 @@ static void title(const char *left, const char *right)
 {
 	dclear(C_WHITE);
 	drect(0, 0, SCREEN_W - 1, TITLE_H - 1, C_TITLE);
-	dtext(8, 4, C_WHITE, left);
-	dtext_opt(SCREEN_W - 8, 4, C_HINT, C_NONE, DTEXT_RIGHT, DTEXT_TOP, right, -1);
+	draw_text(8, 4, C_WHITE, left);
+	draw_text_align(SCREEN_W - 8, 4, C_HINT, DTEXT_RIGHT, right);
 }
 
 static const char *const list_names[LISTS] = {"L1", "L2", "L3", "L4", "L5", "L6"};
@@ -147,12 +147,12 @@ static void field(int y, const char *name, const char *value, bool chosen)
 {
 	if (chosen)
 		drect(0, y - 2, SCREEN_W - 1, y + 13, C_SELECT);
-	dtext(8, y, C_GREYTXT, name);
+	draw_text(8, y, C_GREYTXT, name);
 	if (chosen)
-		dtext(88, y, C_TITLE, "<");
-	dtext(104, y, C_BLACK, value);
+		draw_text(88, y, C_TITLE, "<");
+	draw_text(104, y, C_BLACK, value);
 	if (chosen)
-		dtext(104 + strlen(value) * 8 + 8, y, C_TITLE, ">");
+		draw_text(104 + strlen(value) * CHAR_W + 8, y, C_TITLE, ">");
 }
 
 /* The next list, or for frequencies also none (-1) */
@@ -259,36 +259,36 @@ static screen_t plots_screen(void)
 				drect(6, y + 1, 20, y + 15, color);
 			else
 				drect_border(6, y + 1, 20, y + 15, C_NONE, 2, color);
-			dprint(28, y + 2, ink, "P%d  %s", i + 1, splot_names[p->type]);
+			draw_textf(28, y + 2, ink, "P%d  %s", i + 1, splot_names[p->type]);
 			bool xy = splot_xy(p);
 			if (xy)
-				dprint(180, y + 2, ink, "x: %s   y: %s", list_names[p->lx], list_names[p->ly]);
+				draw_textf(180, y + 2, ink, "x: %s   y: %s", list_names[p->lx], list_names[p->ly]);
 			else
-				dprint(180, y + 2, ink, "x: %s   freq: %s", list_names[p->lx], p->lf < 0 ? "1" : list_names[p->lf]);
+				draw_textf(180, y + 2, ink, "x: %s   freq: %s", list_names[p->lx], p->lf < 0 ? "1" : list_names[p->lf]);
 			/* the second line: how many points, or bins */
 			int skipped = 0, n = stat_collect(p->lx, xy ? p->ly : -1, xy ? -1 : p->lf, &skipped);
 			bins_t b;
 			char a[24], c[24];
 			if (n < 0)
-				dtext(60, y + 20, C_RED, "A frequency is negative");
+				draw_text(60, y + 20, C_RED, "A frequency is negative");
 			else if (!n)
-				dtext(60, y + 20, p->on ? C_RED : C_GREYTXT, "No data");
+				draw_text(60, y + 20, p->on ? C_RED : C_GREYTXT, "No data");
 			else if (p->type == P_HISTOGRAM) {
 				if (!stat_bins(&b, p->lx, p->lf, p->start, p->width))
-					dtext(60, y + 20, C_RED, "Too many bins (EXE: change)");
+					draw_text(60, y + 20, C_RED, "Too many bins (EXE: change)");
 				else {
 					fmt_sig(a, b.width, 5);
 					fmt_sig(c, b.start, 5);
-					dprint(60, y + 20, C_GREYTXT, "%d bins of %s from %s (EXE: change)", b.n, a, c);
+					draw_textf(60, y + 20, C_GREYTXT, "%d bins of %s from %s (EXE: change)", b.n, a, c);
 				}
 			}
 			else if (skipped)
-				dprint(60, y + 20, C_GREYTXT, "%d points; %d rows incomplete", n, skipped);
+				draw_textf(60, y + 20, C_GREYTXT, "%d points; %d rows incomplete", n, skipped);
 			else
-				dprint(60, y + 20, C_GREYTXT, xy ? "%d points" : "%d values", n);
+				draw_textf(60, y + 20, C_GREYTXT, xy ? "%d points" : "%d values", n);
 		}
 		if (msg)
-			dtext(8, PLOT_H - 18, C_RED, msg);
+			draw_text(8, PLOT_H - 18, C_RED, msg);
 		msg = NULL;
 		splot_t *p = &splots[sel];
 		const char *const keys[6] = {"COLOR", "TYPE", "ON/OFF", "X LIST", splot_xy(p) ? "Y LIST" : "FREQ", "DRAW"};
@@ -445,7 +445,7 @@ static screen_t regression_screen(void)
 		if (compute) {
 			/* these two take a moment */
 			if (reg.model == REG_SINE || reg.model == REG_LOGISTIC) {
-				dtext(8, 94, C_GREYTXT, "Calculating...");
+				draw_text(8, 94, C_GREYTXT, "Calculating...");
 				dupdate();
 				drect(0, 92, SCREEN_W - 1, 110, C_WHITE);
 			}
@@ -453,31 +453,31 @@ static screen_t regression_screen(void)
 			compute = false;
 		}
 		if (g.err)
-			dtext(8, 94, C_RED, g.err);
+			draw_text(8, 94, C_RED, g.err);
 		else {
 			for (int i = 0; i < g.ncoef; i++)
-				dprint(8, 94 + i * 15, C_BLACK, "%c = %s", 'a' + i, g.ctext[i]);
+				draw_textf(8, 94 + i * 15, C_BLACK, "%c = %s", 'a' + i, g.ctext[i]);
 			int y = 94;
 			if (!isnan(g.r)) {
 				fmt_sig(b, g.r, 9);
-				dprint(228, y, C_BLACK, "r   = %s", b);
+				draw_textf(228, y, C_BLACK, "r   = %s", b);
 				y += 15;
 			}
 			fmt_sig(b, g.r2, 9);
-			dprint(228, y, C_BLACK, "r^2 = %s", b);
-			dprint(228, y + 15, C_GREYTXT, "n   = %d", g.n);
+			draw_textf(228, y, C_BLACK, "r^2 = %s", b);
+			draw_textf(228, y + 15, C_GREYTXT, "n   = %d", g.n);
 			if (g.skipped)
-				dprint(228, y + 30, C_RED, "%d incomplete", g.skipped);
+				draw_textf(228, y + 30, C_RED, "%d incomplete", g.skipped);
 		}
 		if (msg[0])
-			dtext(8, PLOT_H - 34, C_TITLE, msg);
+			draw_text(8, PLOT_H - 34, C_TITLE, msg);
 		else if (!g.err) {
 			/* the equation, on one or two lines */
 			snprintf(b, sizeof b, "y=%.45s", g.text);
-			dtext(8, PLOT_H - 34, C_GREYTXT, b);
+			draw_text(8, PLOT_H - 34, C_GREYTXT, b);
 			if (strlen(g.text) > 45) {
 				snprintf(b, sizeof b, "%.46s%s", g.text + 45, strlen(g.text) > 91 ? ".." : "");
-				dtext(8, PLOT_H - 19, C_GREYTXT, b);
+				draw_text(8, PLOT_H - 19, C_GREYTXT, b);
 			}
 		}
 		msg[0] = 0;
@@ -563,7 +563,7 @@ static screen_t onevar_screen(int start)
 		drect(8, 57, SCREEN_W - 9, 57, C_GREYTXT);
 		const char *err = stat_onevar(&o, list, lf, &points);
 		if (err)
-			dtext(8, 64, C_RED, err);
+			draw_text(8, 64, C_RED, err);
 		else {
 			const struct { const char *name; double x; } left[] = {
 				{"n", o.n}, {"mean", o.mean}, {"sum x", o.sum}, {"sum x^2", o.sum2}, {"s (n-1)", o.s}, {"sigma (n)", o.sigma},
@@ -573,15 +573,15 @@ static screen_t onevar_screen(int start)
 			char b[32];
 			for (int i = 0; i < 6; i++) {
 				int y = 64 + i * 18;
-				dtext(8, y, C_GREYTXT, left[i].name);
+				draw_text(8, y, C_GREYTXT, left[i].name);
 				fmt_sig(b, left[i].x, 9);
-				dtext(88, y, C_BLACK, b);
-				dtext(228, y, C_GREYTXT, right[i].name);
+				draw_text(88, y, C_BLACK, b);
+				draw_text(228, y, C_GREYTXT, right[i].name);
 				fmt_sig(b, right[i].x, 9);
-				dtext(292, y, C_BLACK, b);
+				draw_text(292, y, C_BLACK, b);
 			}
 			if (isnan(o.med))
-				dtext(8, 180, C_GREYTXT, "Quartiles need whole frequencies");
+				draw_text(8, 180, C_GREYTXT, "Quartiles need whole frequencies");
 		}
 		fkey_bar(keys);
 		dupdate();
@@ -634,11 +634,12 @@ static void draw_table(void)
 		drect(x, TITLE_H, x, PLOT_H - LINE_H - 2, C_SELECT);
 		if (l == col)
 			drect(x + 1, TITLE_H, x + W - 1, Y0 - 3, C_FKEY);
-		dtext_opt(x + W / 2, TITLE_H + 2, l == col ? C_WHITE : C_BLACK, C_NONE, DTEXT_CENTER, DTEXT_TOP, list_names[l], -1);
+		draw_text_align(x + W / 2, TITLE_H + 2, l == col ? C_WHITE : C_BLACK, DTEXT_CENTER, list_names[l]);
 	}
 	for (int i = 0; i < SHOWN && top + i < ROWS; i++) {
 		int r = top + i, y = Y0 + i * ROW;
-		dprint_opt(X0 - 5, y, C_GREYTXT, C_NONE, DTEXT_RIGHT, DTEXT_TOP, "%d", r + 1);
+		sprintf(b, "%d", r + 1);
+		draw_text_align(X0 - 5, y, C_GREYTXT, DTEXT_RIGHT, b);
 		for (int l = 0; l < LISTS; l++) {
 			int x = X0 + l * W;
 			bool here = l == col && r == row;
@@ -656,23 +657,23 @@ static void draw_table(void)
 						break;
 				}
 			}
-			dtext_opt(x + W - 3, y, C_BLACK, C_NONE, DTEXT_RIGHT, DTEXT_TOP, b, -1);
+			draw_text_align(x + W - 3, y, C_BLACK, DTEXT_RIGHT, b);
 		}
 	}
 	int y = PLOT_H - LINE_H;
 	drect(0, y - 1, SCREEN_W - 1, PLOT_H - 1, C_SELECT);
 	if (notice)
-		dtext(8, y + 1, C_RED, notice);
+		draw_text(8, y + 1, C_RED, notice);
 	else if (row < list_len[col]) {
 		fmt_sig(b, lists[col][row], 15);
 		sprintf(c, "L%d(%d) = %s", col + 1, row + 1, isnan(lists[col][row]) ? "missing" : b);
-		dtext(8, y + 1, C_BLACK, c);
+		draw_text(8, y + 1, C_BLACK, c);
 	}
 	else
-		dtext(8, y + 1, C_GREYTXT, "Type a number, then EXE");
+		draw_text(8, y + 1, C_GREYTXT, "Type a number, then EXE");
 	sprintf(c, "%d values", list_len[col]);
 	if (!notice)
-		dtext_opt(SCREEN_W - 8, y + 1, C_GREYTXT, C_NONE, DTEXT_RIGHT, DTEXT_TOP, c, -1);
+		draw_text_align(SCREEN_W - 8, y + 1, C_GREYTXT, DTEXT_RIGHT, c);
 	fkey_bar(keys);
 	dupdate();
 }

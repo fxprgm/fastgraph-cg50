@@ -157,7 +157,6 @@ void config_save(void)
 int main(void)
 {
 	prof_init();
-	dfont(&font_8x13b);
 	keydev_set_standard_repeats(keydev_std(), 300 * 1000, 40 * 1000);
 	defaults();
 	config_load();

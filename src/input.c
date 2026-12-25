@@ -152,7 +152,7 @@ void fkey_tab(int i, const char *label, bool active)
 	drect(x, PLOT_H, x + 65, SCREEN_H - 1, C_WHITE);
 	drect(x + 1, PLOT_H + 1, x + 64, SCREEN_H - 1, active ? C_SELECT : C_FKEY);
 	if (label && label[0])
-		dtext_opt(x + 33, PLOT_H + 3, active ? C_BLACK : C_WHITE, C_NONE, DTEXT_CENTER, DTEXT_TOP, label, -1);
+		draw_text_align(x + 33, PLOT_H + 3, active ? C_BLACK : C_WHITE, DTEXT_CENTER, label);
 }
 
 void fkey_bar(const char *const labels[6])
@@ -166,7 +166,7 @@ int popup(int tab, const menu_item_t *items, int n)
 	enum { ROW = 15 };
 	int w = 0, hints = 0;
 	for (int i = 0; i < n; i++) {
-		int t = strlen(items[i].text) * 8, h = items[i].hint ? strlen(items[i].hint) * 8 + 12 : 0;
+		int t = strlen(items[i].text) * CHAR_W, h = items[i].hint ? strlen(items[i].hint) * CHAR_W + 12 : 0;
 		if (items[i].check >= 0)
 			h = 36;
 		w = t > w ? t : w;
@@ -187,12 +187,12 @@ int popup(int tab, const menu_item_t *items, int n)
 				drect(x + 2, ty, x + w - 2, ty + ROW - 1, C_SELECT);
 			if (i < 10) {
 				char d[2] = {'0' + (i + 1) % 10, 0};
-				dtext(x + 7, ty + 1, C_GREYTXT, d);
+				draw_text(x + 7, ty + 1, C_GREYTXT, d);
 			}
-			dtext(x + 23, ty + 1, m->color, m->text);
+			draw_text(x + 23, ty + 1, m->color, m->text);
 			const char *h = m->check >= 0 ? (m->check ? "on" : "off") : m->hint;
 			if (h)
-				dtext_opt(x + w - 6, ty + 1, m->check == 1 ? C_BLACK : C_GREYTXT, C_NONE, DTEXT_RIGHT, DTEXT_TOP, h, -1);
+				draw_text_align(x + w - 6, ty + 1, m->check == 1 ? C_BLACK : C_GREYTXT, DTEXT_RIGHT, h);
 		}
 		dupdate();
 		key_event_t ev = getkey_opt(GETKEY_DEFAULT, NULL);
@@ -235,7 +235,7 @@ const char *parse_number(const char *text, double *value)
 
 bool prompt(const char *label, const char *first, double *value)
 {
-	int lw = strlen(label) * 8 + 14;
+	int lw = strlen(label) * CHAR_W + 14;
 	line_t l;
 	line_set(&l, first ? first : "", (SCREEN_W - 8 - lw) / 8);
 	const char *msg = NULL;
@@ -243,13 +243,13 @@ bool prompt(const char *label, const char *first, double *value)
 		int y = PLOT_H - 21;
 		drect_border(0, y - (msg ? LINE_H : 0), SCREEN_W - 1, PLOT_H - 1, C_WHITE, 1, C_FKEY);
 		if (msg)
-			dtext(8, y - LINE_H + 3, C_RED, msg);
-		dtext(8, y + 4, C_TITLE, label);
+			draw_text(8, y - LINE_H + 3, C_RED, msg);
+		draw_text(8, y + 4, C_TITLE, label);
 		char shown[TEXT_MAX + 1];
 		strcpy(shown, l.buf + l.scroll);
 		if ((int)strlen(shown) > l.shown)
 			shown[l.shown] = 0;
-		dtext(lw, y + 4, C_BLACK, shown);
+		draw_text(lw, y + 4, C_BLACK, shown);
 		int cx = lw + (l.cursor - l.scroll) * 8;
 		drect(cx - 1, y + 2, cx, y + 18, C_BLUE);
 		dupdate();

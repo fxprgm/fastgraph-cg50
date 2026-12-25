@@ -3,7 +3,6 @@ cmake_minimum_required(VERSION 3.15)
 project(FastGraph)
 
 include(GenerateG3A)
-include(Fxconv)
 find_package(Gint 2.9 REQUIRED)
 
 set(SOURCES
@@ -12,6 +11,8 @@ set(SOURCES
   src/ff.c
   src/list.c
   src/graph.c
+  src/ink.c
+  src/text.c
   src/plot.c
   src/eqn.c
   src/view.c
@@ -23,13 +24,8 @@ set(SOURCES
   src/input.c
   src/prof.c
 )
-set(ASSETS_cg
-  assets-cg/font8x13b.png
-)
 
-fxconv_declare_assets(${ASSETS_cg} WITH_METADATA)
-
-add_executable(fastgraph ${SOURCES} ${ASSETS_cg})
+add_executable(fastgraph ${SOURCES})
 target_compile_options(fastgraph PRIVATE -Wall -Wextra -O2 -g -flto)
 target_link_libraries(fastgraph Gint::Gint -lopenlibm)
 

@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <gint/display.h>
 #include "eqn.h"
+#include "text.h"
 #include "view.h"
 
 #define NCOLORS 8
@@ -16,12 +17,8 @@ typedef struct {
 
 extern slider_t sliders[EXPR_PARAMS];
 extern const uint16_t palette[NCOLORS];
-extern font_t font_8x13b;
 
-/* Screen layout: 396x224; the graph (PLOT_W x PLOT_H, view.h) leaves the bottom rows to the
-   F-key labels */
-#define SCREEN_W 396
-#define SCREEN_H 224
+/* Screen layout: the graph (PLOT_W x PLOT_H, view.h) leaves the bottom rows to the F-key labels */
 #define BAR_H (SCREEN_H - PLOT_H)
 #define LINE_H 16
 

@@ -34,7 +34,7 @@ static void draw_row(int i, bool selected, const char *buf, int cursor, int scro
 	/* the other kinds have their own left side: r=, xy=, y'= */
 	bool function = !e->text[0] || e->kind == K_FUNCTION;
 	char name[5] = {'Y', '1' + i, function ? '=' : ':', 0};
-	dtext(28, y + 7, e->on ? C_BLACK : C_GREYTXT, name);
+	draw_text(28, y + 7, e->on ? C_BLACK : C_GREYTXT, name);
 
 	const char *text = buf ? buf : e->text;
 	int len = strlen(text);
@@ -46,7 +46,7 @@ static void draw_row(int i, bool selected, const char *buf, int cursor, int scro
 	memcpy(shown, text + scroll, n);
 	shown[n] = 0;
 	int tcolor = buf ? C_BLACK : !e->ok && e->text[0] ? C_RED : e->on ? C_BLACK : C_GREYTXT;
-	dtext(TEXT_X, y + 7, tcolor, shown);
+	draw_text(TEXT_X, y + 7, tcolor, shown);
 	if (buf) {
 		int cx = TEXT_X + (cursor - scroll) * 8;
 		drect(cx - 1, y + 4, cx, y + 21, C_BLUE);
@@ -56,26 +56,26 @@ static void draw_row(int i, bool selected, const char *buf, int cursor, int scro
 	int ty = y + 13 - (e->width - 1) / 2;
 	drect(WIDTH_X, ty, WIDTH_X + 34, ty + e->width - 1, e->on ? color : C_GREYTXT);
 	char w[3] = {'0' + e->width, 0};
-	dtext(WIDTH_X + 42, y + 7, C_GREYTXT, w);
+	draw_text(WIDTH_X + 42, y + 7, C_GREYTXT, w);
 }
 
 static void draw(int editing, const char *buf, int cursor, int scroll, const char *msg, const char *hint)
 {
 	dclear(C_WHITE);
 	drect(0, 0, SCREEN_W - 1, TITLE_H - 1, C_TITLE);
-	dtext(8, 4, C_WHITE, "FastGraph");
-	dtext_opt(SCREEN_W - 8, 4, C_RGB(20, 22, 28), C_NONE, DTEXT_RIGHT, DTEXT_TOP,
-		editing ? "EXE: ok  EXIT: cancel" : "EXE: edit  OPTN: statistics", -1);
+	draw_text(8, 4, C_WHITE, "FastGraph");
+	draw_text_align(SCREEN_W - 8, 4, C_RGB(20, 22, 28), DTEXT_RIGHT,
+		editing ? "EXE: ok  EXIT: cancel" : "EXE: edit  OPTN: statistics");
 
 	for (int i = 0; i < NEQ; i++)
 		draw_row(i, i == sel, editing && i == sel ? buf : NULL, cursor, scroll);
 
 	if (msg)
-		dtext(8, MSG_Y, C_RED, msg);
+		draw_text(8, MSG_Y, C_RED, msg);
 	else if (hint)
-		dtext(8, MSG_Y, C_GREYTXT, hint);
+		draw_text(8, MSG_Y, C_GREYTXT, hint);
 	else if (!editing && eqs[sel].err)
-		dprint(8, MSG_Y, C_RED, "Y%d: %s (at %d)", sel + 1, eqs[sel].err, eqs[sel].errpos + 1);
+		draw_textf(8, MSG_Y, C_RED, "Y%d: %s (at %d)", sel + 1, eqs[sel].err, eqs[sel].errpos + 1);
 
 	static const char *const list_keys[6] = {"COLOR", "WIDTH", "ON/OFF", "CLEAR", "TYPE", "DRAW"};
 	fkey_bar(editing ? edit_keys[editing - 1] : list_keys);

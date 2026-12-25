@@ -3,6 +3,7 @@
 
 #include "app.h"
 #include "analyze.h"
+#include "ink.h"
 #include "input.h"
 #include "num.h"
 #include "plot.h"
@@ -14,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define C_LABEL   C_RGB(12, 12, 14)
+#define C_LABEL   C_RGB(9, 9, 12)
 
 static bool show_time = true;
 static char msg[50];            /* shown until the next key */
@@ -68,18 +69,18 @@ static void benchmark(const view_t *v)
 	int x1 = 24, y1 = 12, x2 = SCREEN_W - 24, y2 = y1 + (8 + shown) * LINE_H + 12;
 	drect_border(x1, y1, x2, y2, C_WHITE, 2, C_TITLE);
 	int y = y1 + 6;
-	dtext(x1 + 10, y, C_TITLE, "Benchmark");
+	draw_text(x1 + 10, y, C_TITLE, "Benchmark");
 	y += LINE_H + 4;
-	dprint(x1 + 10, y, C_BLACK, "plot   avg %s ms, best %s", avg, mn);
+	draw_textf(x1 + 10, y, C_BLACK, "plot   avg %s ms, best %s", avg, mn);
 	y += LINE_H;
-	dprint(x1 + 10, y, C_BLACK, "frame  %s ms with LCD = %d fps", fr, frame ? (int)(1000000 / frame) : 0);
+	draw_textf(x1 + 10, y, C_BLACK, "frame  %s ms with LCD = %d fps", fr, frame ? (int)(1000000 / frame) : 0);
 	y += LINE_H;
-	dprint(x1 + 10, y, C_BLACK, "points %d per frame", points);
+	draw_textf(x1 + 10, y, C_BLACK, "points %d per frame", points);
 	y += LINE_H;
-	dprint(x1 + 10, y, C_BLACK, "       %d evaluations/s", (int)evals);
+	draw_textf(x1 + 10, y, C_BLACK, "       %d evaluations/s", (int)evals);
 	y += LINE_H;
 	fmt_ms(avg, grid / N);
-	dprint(x1 + 10, y, C_BLACK, "grid   %s ms", avg);
+	draw_textf(x1 + 10, y, C_BLACK, "grid   %s ms", avg);
 	y += LINE_H;
 	for (int k = 0; k < NEQ; k++) {
 		if (!eqs[k].on || !eqs[k].ok)
@@ -87,16 +88,16 @@ static void benchmark(const view_t *v)
 		fmt_ms(avg, eq[k] / N);
 		char name[24];
 		snprintf(name, sizeof name, "%.15s", eqs[k].text);
-		dprint(x1 + 10, y, palette[eqs[k].color], "Y%d     %s ms  %s", k + 1, avg, name);
+		draw_textf(x1 + 10, y, palette[eqs[k].color], "Y%d     %s ms  %s", k + 1, avg, name);
 		y += LINE_H;
 	}
 	if (splots_any()) {
 		fmt_ms(avg, stat / N);
-		dprint(x1 + 10, y, C_BLACK, "data   %s ms", avg);
+		draw_textf(x1 + 10, y, C_BLACK, "data   %s ms", avg);
 		y += LINE_H;
 	}
 	y += 4;
-	dtext(x1 + 10, y, C_LABEL, "any key: back");
+	draw_text(x1 + 10, y, C_LABEL, "any key: back");
 	dupdate();
 	getkey();
 }
@@ -371,20 +372,20 @@ static void draw_sliders(int y)
 			continue;
 		fmt_sig(n, expr_param[i], 4);
 		sprintf(b, "%c=%s", expr_param_names[i], n);
-		int w = strlen(b) * 8;
+		int w = strlen(b) * CHAR_W;
 		if (x + w > plot_w - 4)
 			break;
 		if (i == sl.cur)
 			drect(x - 3, y + 1, x + w + 2, y + LINE_H - 1, C_TITLE);
-		dtext(x, y + 2, i == sl.cur ? C_WHITE : C_BLACK, b);
+		draw_text(x, y + 2, i == sl.cur ? C_WHITE : C_BLACK, b);
 		x += w + 12;
 	}
 	y += LINE_H;
 	int x1 = 62, x2 = plot_w - 62;
 	fmt_sig(b, s->min, 5);
-	dtext_opt(x1 - 8, y + 1, C_GREYTXT, C_NONE, DTEXT_RIGHT, DTEXT_TOP, b, -1);
+	draw_text_align(x1 - 8, y + 1, C_GREYTXT, DTEXT_RIGHT, b);
 	fmt_sig(b, s->max, 5);
-	dtext(x2 + 9, y + 1, C_GREYTXT, b);
+	draw_text(x2 + 9, y + 1, C_GREYTXT, b);
 	drect(x1, y + 7, x2, y + 8, C_GREYTXT);
 	double p = (expr_param[sl.cur] - s->min) / (s->max - s->min);
 	int k = x1 + (int)((p < 0 ? 0 : p > 1 ? 1 : p) * (x2 - x1));
@@ -409,12 +410,12 @@ static void draw_table(const view_t *v)
 	bool fn = is_function(tr.cur);
 	double st = trace_step(v), base = floor(tr.x / st + 1e-6);
 	bool on_step = fabs(tr.x / st - floor(tr.x / st + 0.5)) < 1e-6;
-	dtext_opt(x0 + cw - 6, 3, C_WHITE, C_NONE, DTEXT_RIGHT, DTEXT_TOP, "x", -1);
+	draw_text_align(x0 + cw - 6, 3, C_WHITE, DTEXT_RIGHT, "x");
 	if (fn)
 		curve_name(b, tr.cur);
 	else
 		strcpy(b, "y");
-	dtext_opt(SCREEN_W - 6, 3, C_WHITE, C_NONE, DTEXT_RIGHT, DTEXT_TOP, b, -1);
+	draw_text_align(SCREEN_W - 6, 3, C_WHITE, DTEXT_RIGHT, b);
 	for (int i = -6; i <= 6; i++) {
 		int ry = 19 + (i + 6) * ROW - (i == 6 ? 0 : 0);
 		if (ry + ROW > PLOT_H)
@@ -425,9 +426,9 @@ static void draw_table(const view_t *v)
 		if (!i)
 			drect(x0, ry - 1, SCREEN_W - 1, ry + ROW - 2, C_SELECT);
 		fmt_fit(b, x[0], w, chars);
-		dtext_opt(x0 + cw - 6, ry, C_BLACK, C_NONE, DTEXT_RIGHT, DTEXT_TOP, b, -1);
+		draw_text_align(x0 + cw - 6, ry, C_BLACK, DTEXT_RIGHT, b);
 		fmt_fit(b, y[0], h, chars);
-		dtext_opt(SCREEN_W - 6, ry, curve_color(tr.cur), C_NONE, DTEXT_RIGHT, DTEXT_TOP, b, -1);
+		draw_text_align(SCREEN_W - 6, ry, curve_color(tr.cur), DTEXT_RIGHT, b);
 	}
 }
 
@@ -452,14 +453,14 @@ static void full_table(const view_t *v)
 		int cw = 79;
 		dclear(C_WHITE);
 		drect(0, 0, SCREEN_W - 1, 19, C_TITLE);
-		dtext_opt(cw - 6, 4, C_WHITE, C_NONE, DTEXT_RIGHT, DTEXT_TOP, "x", -1);
+		draw_text_align(cw - 6, 4, C_WHITE, DTEXT_RIGHT, "x");
 		drect(cw - 1, 20, cw - 1, PLOT_H - 1, C_GREYTXT);
 		for (int k = 0; k < COLS && first + k < n; k++) {
 			curve_name(b, list[first + k]);
-			dtext_opt((k + 2) * cw - 6, 4, C_WHITE, C_NONE, DTEXT_RIGHT, DTEXT_TOP, b, -1);
+			draw_text_align((k + 2) * cw - 6, 4, C_WHITE, DTEXT_RIGHT, b);
 		}
 		if (first + COLS < n)
-			dtext(SCREEN_W - 9, 4, C_WHITE, ">");
+			draw_text(SCREEN_W - 9, 4, C_WHITE, ">");
 		for (int r = 0; r < ROWS; r++) {
 			double xs = x0 + r * step, x[3], y[3];
 			int ry = 23 + r * ROW;
@@ -468,11 +469,11 @@ static void full_table(const view_t *v)
 			if (r == row)
 				drect(0, ry - 1, SCREEN_W - 1, ry + ROW - 2, C_SELECT);
 			fmt_fit(b, xs, w, 9);
-			dtext_opt(cw - 6, ry, C_BLACK, C_NONE, DTEXT_RIGHT, DTEXT_TOP, b, -1);
+			draw_text_align(cw - 6, ry, C_BLACK, DTEXT_RIGHT, b);
 			for (int k = 0; k < COLS && first + k < n; k++) {
 				point(list[first + k], xs, 0, x, y);
 				fmt_fit(b, y[0], h, 9);
-				dtext_opt((k + 2) * cw - 6, ry, curve_color(list[first + k]), C_NONE, DTEXT_RIGHT, DTEXT_TOP, b, -1);
+				draw_text_align((k + 2) * cw - 6, ry, curve_color(list[first + k]), DTEXT_RIGHT, b);
 			}
 		}
 		fkey_bar(keys);
@@ -536,13 +537,13 @@ static void full_table(const view_t *v)
 static void readout(int y, const char *left, uint16_t color, const char *right)
 {
 	drect(0, y, plot_w - 1, y + LINE_H - 1, C_SELECT);
-	int l = strlen(left) * 8, r = strlen(right) * 8;
+	int l = strlen(left) * CHAR_W, r = strlen(right) * CHAR_W;
 	/* beside the table there may be room for only the longer one */
 	bool fit = l + r + 14 <= plot_w;
 	if (fit || l > r)
-		dtext(5, y + 2, color, left);
+		draw_text(5, y + 2, color, left);
 	if (r && (fit || r >= l))
-		dtext_opt(plot_w - 5, y + 2, C_BLACK, C_NONE, DTEXT_RIGHT, DTEXT_TOP, right, -1);
+		draw_text_align(plot_w - 5, y + 2, C_BLACK, DTEXT_RIGHT, right);
 }
 
 /* "2x-1" */
@@ -584,7 +585,7 @@ static void overlay(const view_t *v)
 		lines += 1 + tr.slope + tr.tangent + (tr.area != AREA_OFF);
 		if (tr.area >= AREA_TO) {
 			double to = tr.area == AREA_TO ? tr.x : tr.to;
-			plot_hatch(v, curves[tr.cur].e, curves[tr.cur].member, tr.other >= 0 ? curves[tr.other].e : NULL,
+			plot_fill(v, curves[tr.cur].e, curves[tr.cur].member, tr.other >= 0 ? curves[tr.other].e : NULL,
 				tr.other >= 0 ? curves[tr.other].member : 0, tr.from, to);
 			dotted_column(px_of(v, tr.from), C_BLACK);
 			dotted_column(px_of(v, to), C_BLACK);
@@ -601,9 +602,10 @@ static void overlay(const view_t *v)
 		}
 		else {
 			py = py_of(v, Y[0]);
-			if (tr.tangent && isfinite(m))
-				plot_line(0, py_of(v, Y[0] + m * (v->xmin - X[0])), plot_w - 1,
-					py_of(v, Y[0] + m * (v->xmax - X[0])), 1, C_BLACK);
+			if (tr.tangent && isfinite(m)) {
+				plot_segment(v, v->xmin, Y[0] + m * (v->xmin - X[0]), v->xmax, Y[0] + m * (v->xmax - X[0]), 1);
+				ink_flush(C_BLACK);
+			}
 			else if (tr.tangent && X[1] == 0)
 				clip_rect(px, 0, px, PLOT_H - 1, C_BLACK);
 			cross(px, py, color);
@@ -699,12 +701,8 @@ static void draw_time(void)
 		sprintf(buf, "%s ms  %d fps", p, fps);
 	else
 		sprintf(buf, "plot %s ms  lcd %s ms  %d fps", p, l, fps);
-	font_t const *old = dfont(NULL);
-	int w, h;
-	dsize(buf, NULL, &w, &h);
-	drect(plot_w - w - 6, 0, plot_w - 1, h + 3, C_WHITE);
-	dtext_opt(plot_w - 3, 2, C_LABEL, C_NONE, DTEXT_RIGHT, DTEXT_TOP, buf, -1);
-	dfont(old);
+	drect(plot_w - small_width(buf) - 6, 0, plot_w - 1, SMALL_H + 3, C_WHITE);
+	draw_small(plot_w - 3, 2, C_LABEL, DTEXT_RIGHT, buf);
 }
 
 /* ---- The window ---- */
@@ -887,18 +885,18 @@ static bool window_form(view_t *v)
 	for (;;) {
 		dclear(C_WHITE);
 		drect(0, 0, SCREEN_W - 1, 19, C_TITLE);
-		dtext(8, 4, C_WHITE, "Window");
-		dtext_opt(SCREEN_W - 8, 4, C_RGB(20, 22, 28), C_NONE, DTEXT_RIGHT, DTEXT_TOP, "EXIT: cancel  F6: draw", -1);
+		draw_text(8, 4, C_WHITE, "Window");
+		draw_text_align(SCREEN_W - 8, 4, C_RGB(20, 22, 28), DTEXT_RIGHT, "EXIT: cancel  F6: draw");
 		for (int i = 0; i < 4; i++) {
 			char b[32];
 			int y = 30 + i * 26;
 			if (i == sel)
 				drect(0, y, SCREEN_W - 1, y + 23, C_SELECT);
 			fmt_sig(b, val[i], 9);
-			dtext(28, y + 6, C_BLACK, names[i]);
-			dtext(90, y + 6, C_BLACK, b);
+			draw_text(28, y + 6, C_BLACK, names[i]);
+			draw_text(90, y + 6, C_BLACK, b);
 		}
-		dtext(28, 142, err ? C_RED : C_GREYTXT, err ? err : "Type a number, such as -2.5 or 3pi");
+		draw_text(28, 142, err ? C_RED : C_GREYTXT, err ? err : "Type a number, such as -2.5 or 3pi");
 		fkey_bar(keys);
 		dupdate();
 

@@ -26,10 +26,12 @@ int px_of(const view_t *v, double x);
 int py_of(const view_t *v, double y);
 void clip_rect(int x1, int y1, int x2, int y2, int color);
 void dotted_column(int x, uint16_t color);
-/* A line `width` pixels thick */
-void plot_line(int x1, int y1, int x2, int y2, int width, uint16_t color);
-/* Hatches the area between function f and function g, or the x axis if g is NULL */
-void plot_hatch(const view_t *v, const equation_t *f, int fm, const equation_t *g, int gm,
+int ink_x(const view_t *v, double x);
+int ink_y(const view_t *v, double y);
+/* A line between two points, `width` pixels thick; ink_flush() draws it (ink.h) */
+void plot_segment(const view_t *v, double x1, double y1, double x2, double y2, int width);
+/* Tints the area between function f and function g, or the x axis if g is NULL */
+void plot_fill(const view_t *v, const equation_t *f, int fm, const equation_t *g, int gm,
 	double from, double to);
 /* The solution of slope field e through a point */
 void plot_solution(const view_t *v, const equation_t *e, double x, double y, int width);

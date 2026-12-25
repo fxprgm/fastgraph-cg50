@@ -2,6 +2,9 @@
 #pragma once
 #include <stdbool.h>
 
+#define SCREEN_W 396
+#define SCREEN_H 224
+
 /* The plot's size in pixels. plot_w is its width now: less than PLOT_W beside the table. */
 #define PLOT_W 396
 #define PLOT_H 206
