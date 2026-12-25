@@ -19,7 +19,7 @@ from an emulator and do not match a real calculator (see [Speed](#speed)).*
 
 ![The area between two curves, hatched, with its value](docs/images/area.png)
 
-*The area between two curves, from x = 0 to where they meet.*
+*The signed area between two curves, from one point of interest to another.*
 
 ![A sine curve with its derivative, and sliders for its two parameters](docs/images/sliders.png)
 
@@ -194,10 +194,10 @@ The type of a curve follows from how it is written:
 | `x^2-3`, `y=x^2-3` | A function |
 | `r=2cos(3t)` | Polar; t is the angle, from 0 to 2pi |
 | `xy=cos(t),sin(t)` | Parametric; t from 0 to 2pi |
-| `r=t|0<t<6pi` | Another range of t (also for `xy=`) |
+| `r=t\|0<t<6pi` | Another range of t (also for `xy=`) |
 | `x^2+y^2=9`, `x=3`, `y<sin(x)`, `y>=x` | A relation: drawn, or shaded where it is true (a dashed edge doesn't belong to it) |
 | `y'=x-y` | A slope field |
-| `y'=x-y|0,1` | ... with the solution through (0, 1) |
+| `y'=x-y\|0,1` | ... with the solution through (0, 1) |
 
 Relations are drawn from the signs on a grid of 4-pixel cells (first on a coarser one), so details
 smaller than that can be missing, and so are curves where the two sides touch without crossing,
