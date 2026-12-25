@@ -14,6 +14,15 @@ FONTS = [
 ]
 
 
+# The bars of these fall between the rows of pixels; the pale rows above and below would make = look
+# like three bars
+BARS = '=+-'
+
+
+def bar(a):
+    return 0 if a < 45 else a if a > 200 else a // 2
+
+
 def glyph(font, ch, w, up, down):
     im = Image.new('L', (w + 4, up + down + 4), 0)
     ImageDraw.Draw(im).text((2, up + 2), ch, font=font, fill=255, anchor='ls')
@@ -33,6 +42,8 @@ def main(ttf, out, preview=None):
         c.append(f'static const uint32_t {name}_glyphs[95][{rows}] = {{')
         for i in range(95):
             im = glyph(font, chr(32 + i), w, up, down)
+            if chr(32 + i) in BARS:
+                im = im.point(bar)
             px = im.load()
             lost = sum(px[x, y] for y in range(im.height) for x in range(im.width)
                        if not (2 <= x < w + 2 and 2 <= y < rows + 2))
