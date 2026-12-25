@@ -2,17 +2,24 @@
 
 FastGraph is a function grapher add-in for the Casio fx-CG50, written with
 [gint](https://git.planet-casio.com/Lephenixnoir/gint). It graphs up to six
-functions of x, each in its own colour and line width, and shows how long every
-redraw takes. The calculator's CPU has no floating-point unit, so FastGraph
+functions of x, each in its own colour and line width, finds their roots, extrema,
+intersections and areas, and shows how long every redraw takes. The calculator's CPU has no floating-point unit, so FastGraph
 compiles each expression to a small bytecode and evaluates it with its own
 single-precision float arithmetic written in integer code, which is much faster
 than the compiler's generic soft-float routines.
 
-![Five functions graphed in colour, with the legend and the timing bar](docs/images/graphs.png)
+![Four functions graphed in colour, with the trace cursor on a point of interest](docs/images/graphs.png)
 
-*Five functions with the legend on. The bar at the bottom shows the time of the
-last redraw; the numbers in this screenshot come from an emulator and do not
-match a real calculator (see [Speed](#speed)).*
+*Four functions, with the trace cursor on a point of interest. The times in the corner come
+from an emulator and do not match a real calculator (see [Speed](#speed)).*
+
+![The Analyze menu over the graph](docs/images/analyze.png)
+
+*The Analyze menu.*
+
+![The area between two curves, hatched, with its value](docs/images/area.png)
+
+*The area between two curves, from x = 0 to where they meet.*
 
 ![The Y= list: six rows with colour, line width and on/off state](docs/images/list.png)
 
@@ -26,10 +33,13 @@ on/off switch.*
 - An editor with calculator keys for functions and constants; errors are shown
   with their position.
 - Pan and zoom, with a 1/2/5 grid, labelled axes and a legend that can be turned
-  off.
+  off. Box zoom, fit, square and trig windows, zooming one axis, typed limits and undo.
+- Trace: a cursor that moves along a curve in round steps, or goes to a number you type.
+- Roots, minima and maxima, intersections, inflections, the slope and areas, computed in
+  double precision from exact derivatives. One key steps through all the points of interest.
 - Vertical asymptotes (`tan(x)`, `1/x`) are detected and not joined across.
 - Every redraw shows its time in milliseconds and the frame rate.
-- A benchmark (F4 on the graph) redraws the graph many times and reports the
+- A benchmark (in the View menu) redraws the graph many times and reports the
   average and best time, the frame time including the screen transfer,
   evaluations per second, and the time of the grid and of each curve.
 - The equations are saved in `FastGraph.txt` in the storage memory and loaded at
@@ -89,11 +99,53 @@ EXIT cancels the edit.
 |---|---|
 | Arrows | Pan by a tenth of the view |
 | `+`, `-` | Zoom in, zoom out (by 1.5) |
-| F1 | Reset the view (x from -10 to 10, square pixels) |
-| F2 | Grid on/off |
-| F3 | Legend on/off |
-| F4 | Benchmark (any key returns) |
-| EXIT or F6 | Back to the list |
+| SHIFT RIGHT, SHIFT LEFT | Zoom the x axis in, out |
+| SHIFT UP, SHIFT DOWN | Zoom the y axis in, out |
+| DEL | Undo the last zoom (up to 16) |
+| F1 TRACE | Trace on/off |
+| F2 ZOOM | The zoom menu |
+| F3 ANALYZE | The analysis menu |
+| F4 VIEW | Grid, legend and redraw time on/off; the benchmark |
+| F5 POINTS | Go to the next point of interest to the right (SHIFT F5: to the left) |
+| F6 LIST | Back to the list |
+| EXIT | One step back: close the area, then trace, then the graph |
+
+In a menu, press the item's digit, or choose with UP, DOWN and EXE.
+
+**Trace** (F1). LEFT and RIGHT move along the curve in round steps (hold to go faster), UP and
+DOWN change curve. Type a number (`2.5`, `pi/3`) and EXE to go to that x. The window follows
+the cursor sideways, and zooms are centred on it.
+
+**Points** (F5) stops at each root, minimum, maximum, inflection and intersection of the traced
+curve that is on the screen. `=Y2` means that it meets Y2 there.
+
+**Analyze** (F3) works on the traced curve and looks for the point nearest to the cursor, within
+the window:
+
+| Item | Result |
+|---|---|
+| Root | Where the curve meets the x axis |
+| Min / max | A minimum or maximum |
+| Intersection | Where it meets any of the other curves |
+| Inflection | Where it changes curvature |
+| Slope | Shows dy/dx at the cursor while tracing (choose again to turn off) |
+| Area | The signed area to the x axis or to another curve: move to the start, EXE, move to the end, EXE. The value follows the cursor. `~` marks an approximate one |
+
+**Zoom** (F2):
+
+| Item | Window |
+|---|---|
+| Box | Two opposite corners, chosen with the arrows and EXE |
+| In, Out, X in, X out, Y in, Y out | By 1.5, on both axes or one |
+| Fit y | The y range that shows the curves (leaving out what goes off to a pole) |
+| Square | The y scale made equal to the x scale |
+| Trig | x from -2pi to 2pi, labelled in multiples of pi |
+| Standard | x from -10 to 10, square |
+| Undo | The window before the last zoom |
+| Window... | Typed limits; numbers may be expressions such as `3pi` |
+
+A window can't be made smaller than single precision can draw (about 1/10000 of its distance
+from 0): "Zoom limit".
 
 ### Expressions
 
@@ -108,12 +160,12 @@ EXIT cancels the edit.
 - A leading `y=` is accepted and ignored. Spaces are ignored. An expression can
   be up to 60 characters long.
 
-Arithmetic is single precision. Functions are accurate to a relative error of
-about 1e-6.
+Curves are drawn in single precision, with functions accurate to a relative error of
+about 1e-6. Trace and the analysis compute in double precision and show 9 digits.
 
 ## Speed
 
-Measured on a real fx-CG50 with the benchmark (F4), with two curves at the
+Measured on a real fx-CG50 with the benchmark, with two curves at the
 default view (396 points per curve, 792 per frame):
 
 | | Time |
@@ -138,11 +190,12 @@ fxsdk build-cg
 
 This produces `FastGraph.g3a`. fxconv needs Python with Pillow to convert the font.
 
-The float arithmetic and the expression compiler can be tested on a computer:
+The float arithmetic, the expression compiler and the analysis can be tested on a computer:
 
 ```
 cc -O1 -o test_ff tools/test_ff.c -lm && ./test_ff
 cc -O1 -o test_expr tools/test_expr.c -lm && ./test_expr
+cc -O1 -o test_analyze tools/test_analyze.c -lm && ./test_analyze
 ```
 
 The font is X.org's misc-fixed 8x13B (public domain, in `tools/fonts/`);

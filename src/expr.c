@@ -9,13 +9,16 @@
 // So -x^2 = -(x^2) and 2x^2 = 2(x^2), as on a calculator. Numbers are single-precision floats in
 // our own fast arithmetic (ff.h): the CPU has no FPU. Constant sub-expressions are folded while
 // compiling (2pi is one constant) and a division by a constant becomes a multiplication.
+//
+// The same program can also be run in double precision with derivatives (expr_eval_jet), which is
+// what trace and the analysis tools use; for that every constant is kept in both precisions.
 
 #include "expr.h"
 #include <math.h>
 #include <string.h>
 
-#define PI_F ff_of(3.14159265f)
-#define E_F ff_of(2.71828183f)
+#define PI_D 3.14159265358979323846
+#define E_D 2.71828182845904523536
 
 enum {
 	OP_CONST, OP_X, OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_POW, OP_NEG, OP_SQR, OP_FN,
@@ -77,25 +80,30 @@ static void fold(expr_t *e)
 	if (consts) {
 		expr_t tmp;
 		memcpy(tmp.code, c + n - 1 - arity, (arity + 1) * sizeof *c);
+		memcpy(tmp.dval, e->dval + n - 1 - arity, (arity + 1) * sizeof *e->dval);
 		tmp.n = arity + 1;
-		ff v = expr_eval(&tmp, 0);
+		double v[3];
+		expr_eval_jet(&tmp, 0, 0, v);
 		e->n -= arity;
-		c[e->n - 1] = (expr_insn_t){OP_CONST, 0, v};
+		c[e->n - 1] = (expr_insn_t){OP_CONST, 0, ff_of((float)v[0])};
+		e->dval[e->n - 1] = v[0];
 		return;
 	}
 	if (op == OP_DIV && c[n - 2].op == OP_CONST) {
-		c[n - 2].val = ff_div(FF_ONE, c[n - 2].val);
+		e->dval[n - 2] = 1 / e->dval[n - 2];
+		c[n - 2].val = ff_of((float)e->dval[n - 2]);
 		c[n - 1].op = OP_MUL;
 	}
 }
 
-static void emit(parser_t *ps, int op, int fn, ff val)
+static void emit(parser_t *ps, int op, int fn, double val)
 {
 	if (ps->e->n >= EXPR_MAX_CODE) {
 		fail(ps, "expression too long");
 		return;
 	}
-	ps->e->code[ps->e->n++] = (expr_insn_t){op, fn, val};
+	ps->e->dval[ps->e->n] = val;
+	ps->e->code[ps->e->n++] = (expr_insn_t){op, fn, ff_of((float)val)};
 	if (op == OP_CONST || op == OP_X)
 		ps->depth++;
 	else if (is_binary(op))
@@ -120,21 +128,21 @@ static void parse_primary(parser_t *ps)
 	skip(ps);
 	const char *p = ps->p;
 	if ((*p >= '0' && *p <= '9') || *p == '.') {
-		float v = 0, scale = 1;
+		double v = 0, scale = 1;
 		int digits = 0;
 		while (*p >= '0' && *p <= '9')
 			v = v * 10 + (*p++ - '0'), digits++;
 		if (*p == '.') {
 			p++;
 			while (*p >= '0' && *p <= '9')
-				scale /= 10, v += (*p++ - '0') * scale, digits++;
+				v = v * 10 + (*p++ - '0'), scale *= 10, digits++;
 		}
 		if (!digits) {
 			fail(ps, "number expected");
 			return;
 		}
 		ps->p = p;
-		emit(ps, OP_CONST, 0, ff_of(v));
+		emit(ps, OP_CONST, 0, v / scale);
 		return;
 	}
 	if (*p == '(') {
@@ -171,7 +179,7 @@ static void parse_primary(parser_t *ps)
 	}
 	if (!strncmp(p, "pi", 2)) {
 		ps->p = p + 2;
-		emit(ps, OP_CONST, 0, PI_F);
+		emit(ps, OP_CONST, 0, PI_D);
 		return;
 	}
 	if (*p == 'x') {
@@ -181,7 +189,7 @@ static void parse_primary(parser_t *ps)
 	}
 	if (*p == 'e') {
 		ps->p = p + 1;
-		emit(ps, OP_CONST, 0, E_F);
+		emit(ps, OP_CONST, 0, E_D);
 		return;
 	}
 	fail(ps, *p ? "unexpected character" : "unexpected end");
@@ -299,6 +307,12 @@ static ff power(ff a, ff b)
 			return k < 0 ? ff_div(FF_ONE, r) : r;
 		}
 	}
+	/* A larger integer exponent of a negative base (integers up to 2^24 are exact) */
+	if ((a & FF_SIGN) && (a & ~FF_SIGN) && ff_finite(b) && ff_floor(b) == b) {
+		ff r = ff_pow(ff_abs(a), b);
+		int odd = ff_lt(ff_abs(b), ff_of(16777216.0f)) && (ff_trunc_int(b) & 1);
+		return odd ? ff_neg(r) : r;
+	}
 	return ff_pow(a, b);
 }
 
@@ -359,4 +373,205 @@ ff expr_eval(const expr_t *e, ff x)
 		}
 	}
 	return st[0];
+}
+
+static double dpower(double a, double b)
+{
+	/* The same rule as power(), so both precisions have the same domain */
+	if (fabs(b) < 16.5 && b == (int)b) {
+		double r = 1;
+		int k = (int)b, m = k < 0 ? -k : k;
+		while (m--)
+			r *= a;
+		return k < 0 ? 1 / r : r;
+	}
+	return pow(a, b);
+}
+
+/* u := g(u), given g and its derivatives at u: the chain rule. Where u is constant the result is
+   too, even if g's derivative is infinite there. */
+static void chain(double *u, int order, double g0, double g1, double g2)
+{
+	double d1 = u[1], d2 = u[2];
+	u[0] = g0;
+	if (order >= 1)
+		u[1] = d1 != 0 ? g1 * d1 : 0;
+	if (order >= 2)
+		u[2] = (d1 != 0 ? g2 * d1 * d1 : 0) + (d2 != 0 ? g1 * d2 : 0);
+}
+
+static void jet_mul(double *u, const double *v, int order)
+{
+	if (order >= 2)
+		u[2] = u[2] * v[0] + 2 * u[1] * v[1] + u[0] * v[2];
+	if (order >= 1)
+		u[1] = u[1] * v[0] + u[0] * v[1];
+	u[0] *= v[0];
+}
+
+static void jet_pow(double *a, const double *b, int order)
+{
+	double v = dpower(a[0], b[0]);
+	if (order == 0) {
+		a[0] = v;
+		return;
+	}
+	if (b[1] == 0 && b[2] == 0) {
+		double n = b[0];
+		chain(a, order, v, n == 0 ? 0 : n * dpower(a[0], n - 1),
+			order < 2 || n == 0 || n == 1 ? 0 : n * (n - 1) * dpower(a[0], n - 2));
+		return;
+	}
+	/* a^b = exp(b ln a) */
+	double t[3] = {b[0], b[1], b[2]}, l = log(a[0]);
+	chain(a, order, l, 1 / a[0], -1 / (a[0] * a[0]));
+	jet_mul(t, a, order);
+	chain(t, order, v, v, v);
+	memcpy(a, t, sizeof t);
+}
+
+static void jet_fn(double *u, int fn, int order)
+{
+	double a = u[0], g, h;
+	/* A constant argument, or no derivatives asked: only the value */
+	int o = order && (u[1] != 0 || (order >= 2 && u[2] != 0));
+	switch (fn) {
+	case F_SIN:
+		g = sin(a);
+		chain(u, order, g, o ? cos(a) : 0, -g);
+		break;
+	case F_COS:
+		g = cos(a);
+		chain(u, order, g, o ? -sin(a) : 0, -g);
+		break;
+	case F_TAN:
+		g = tan(a);
+		h = 1 + g * g;
+		chain(u, order, g, h, 2 * g * h);
+		break;
+	case F_ASIN:
+	case F_ACOS:
+		g = fn == F_ASIN ? asin(a) : acos(a);
+		h = o ? 1 / sqrt(1 - a * a) : 0;
+		if (fn == F_ACOS)
+			h = -h;
+		chain(u, order, g, h, o ? a * h / (1 - a * a) : 0);
+		break;
+	case F_ATAN:
+		h = o ? 1 / (1 + a * a) : 0;
+		chain(u, order, atan(a), h, -2 * a * h * h);
+		break;
+	case F_SINH:
+	case F_COSH: {
+		double p = exp(a), m = 1 / p, s = (p - m) / 2, c = (p + m) / 2;
+		if (fn == F_SINH && fabs(a) < 1e-3)
+			s = a * (1 + a * a / 6);        /* p - m would cancel */
+		if (fn == F_SINH)
+			chain(u, order, s, c, s);
+		else
+			chain(u, order, c, s, c);
+		break;
+	}
+	case F_TANH:
+		g = tanh(a);
+		h = 1 - g * g;
+		chain(u, order, g, h, -2 * g * h);
+		break;
+	case F_SQRT:
+		g = sqrt(a);
+		h = o ? 0.5 / g : 0;
+		chain(u, order, g, h, o ? -0.5 * h / a : 0);
+		break;
+	case F_ABS:
+		chain(u, order, fabs(a), a < 0 ? -1 : a > 0 ? 1 : NAN, 0);
+		break;
+	case F_LN:
+	case F_LOG:
+		h = fn == F_LN ? 1 : 0.43429448190325182765;
+		chain(u, order, log(a) * h, o ? h / a : 0, o ? -h / (a * a) : 0);
+		break;
+	case F_EXP:
+		g = exp(a);
+		chain(u, order, g, g, g);
+		break;
+	case F_FLOOR:
+		chain(u, order, floor(a), 0, 0);
+		break;
+	case F_CEIL:
+		chain(u, order, ceil(a), 0, 0);
+		break;
+	}
+}
+
+void expr_eval_jet(const expr_t *e, double x, int order, double out[3])
+{
+	double st[EXPR_MAX_STACK][3];
+	int sp = 0;
+	out[0] = out[1] = out[2] = NAN;
+	for (int i = 0; i < e->n; i++) {
+		double *b = sp ? st[sp - 1] : NULL, *a = sp > 1 ? st[sp - 2] : NULL;
+		switch (e->code[i].op) {
+		case OP_CONST:
+			st[sp][0] = e->dval[i];
+			st[sp][1] = st[sp][2] = 0;
+			sp++;
+			break;
+		case OP_X:
+			st[sp][0] = x;
+			st[sp][1] = 1;
+			st[sp][2] = 0;
+			sp++;
+			break;
+		case OP_ADD:
+			for (int k = 0; k <= order; k++)
+				a[k] += b[k];
+			sp--;
+			break;
+		case OP_SUB:
+			for (int k = 0; k <= order; k++)
+				a[k] -= b[k];
+			sp--;
+			break;
+		case OP_MUL:
+			jet_mul(a, b, order);
+			sp--;
+			break;
+		case OP_DIV:
+			if (order == 0)
+				a[0] /= b[0];
+			else {
+				double q = a[0] / b[0], r = 1 / b[0];
+				chain(b, order, r, -r * r, 2 * r * r * r);
+				jet_mul(a, b, order);
+				a[0] = q;       /* correctly rounded, unlike a * (1/b) */
+			}
+			sp--;
+			break;
+		case OP_POW:
+			jet_pow(a, b, order);
+			sp--;
+			break;
+		case OP_NEG:
+			for (int k = 0; k <= order; k++)
+				b[k] = -b[k];
+			break;
+		case OP_SQR:
+			chain(b, order, b[0] * b[0], 2 * b[0], 2);
+			break;
+		case OP_FN:
+			jet_fn(b, e->code[i].fn, order);
+			break;
+		}
+	}
+	if (sp)
+		memcpy(out, st[0], (order + 1) * sizeof(double));
+}
+
+int expr_const(const expr_t *e, double *v)
+{
+	/* folding leaves a single constant when there is no x */
+	if (e->n != 1 || e->code[0].op != OP_CONST)
+		return 0;
+	*v = e->dval[0];
+	return 1;
 }

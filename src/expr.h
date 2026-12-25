@@ -14,6 +14,7 @@ typedef struct {
 
 typedef struct {
 	expr_insn_t code[EXPR_MAX_CODE];
+	double dval[EXPR_MAX_CODE];     // the constants again, in double precision
 	int n;
 } expr_t;
 
@@ -22,3 +23,10 @@ typedef struct {
 int expr_compile(expr_t *e, const char *src, const char **err, int *errpos);
 
 ff expr_eval(const expr_t *e, ff x);
+
+// The value in double precision and, for order 1 or 2, the exact first and second derivatives:
+// out[0..order]. Slow (software doubles): for reading values off a graph, not for drawing it.
+void expr_eval_jet(const expr_t *e, double x, int order, double out[3]);
+
+// If the expression has no x: 1, with its value in *v.
+int expr_const(const expr_t *e, double *v);

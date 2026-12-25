@@ -12,6 +12,10 @@ set(SOURCES
   src/ff.c
   src/list.c
   src/graph.c
+  src/view.c
+  src/analyze.c
+  src/num.c
+  src/input.c
   src/prof.c
 )
 set(ASSETS_cg

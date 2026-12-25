@@ -1,34 +1,19 @@
 // The Y= list: six equations with their colour, line width and on/off state, and the editor.
 
 #include "app.h"
+#include "input.h"
 #include <gint/keyboard.h>
 #include <string.h>
 
 #define TITLE_H 20
 #define ROW_Y0 24
 #define ROW_H 27
-#define FKEY_Y (SCREEN_H - 20)
-#define MSG_Y (FKEY_Y - LINE_H - 2)
+#define MSG_Y (PLOT_H - LINE_H - 2)
 #define TEXT_X 70
 #define TEXT_CHARS 31           /* characters of the expression shown per row */
 #define WIDTH_X 330             /* thickness preview */
 
-#define C_TITLE   C_RGB(3, 6, 14)
-#define C_SELECT  C_RGB(26, 28, 31)
-#define C_GREYTXT C_RGB(16, 16, 16)
-#define C_FKEY    C_RGB(6, 8, 12)
-
 static int sel = 0;
-
-static void fkeys(const char *labels[6])
-{
-	for (int i = 0; i < 6; i++) {
-		int x = i * 66;
-		drect(x + 1, FKEY_Y, x + 64, SCREEN_H - 1, C_FKEY);
-		if (labels[i] && labels[i][0])
-			dtext_opt(x + 33, FKEY_Y + 4, C_WHITE, C_NONE, DTEXT_CENTER, DTEXT_TOP, labels[i], -1);
-	}
-}
 
 /* One row. When editing, buf/cursor/scroll describe the text being edited. */
 static void draw_row(int i, bool selected, const char *buf, int cursor, int scroll)
@@ -51,8 +36,9 @@ static void draw_row(int i, bool selected, const char *buf, int cursor, int scro
 
 	const char *text = buf ? buf : e->text;
 	int len = strlen(text);
-	if (!buf && len > TEXT_CHARS)
-		scroll = len - TEXT_CHARS;
+	/* scroll is the edited row's; the others show their end */
+	if (!buf)
+		scroll = len > TEXT_CHARS ? len - TEXT_CHARS : 0;
 	char shown[TEXT_CHARS + 1];
 	int n = len - scroll < TEXT_CHARS ? len - scroll : TEXT_CHARS;
 	memcpy(shown, text + scroll, n);
@@ -89,131 +75,39 @@ static void draw(int editing, const char *buf, int cursor, int scroll, const cha
 
 	static const char *list_keys[6] = {"COLOR", "WIDTH", "ON/OFF", "CLEAR", "", "DRAW"};
 	static const char *edit_keys[6] = {"abs(", "sqrt(", "pi", "e", "exp(", "floor("};
-	fkeys(editing ? edit_keys : list_keys);
+	fkey_bar(editing ? edit_keys : list_keys);
 	dupdate();
-}
-
-/* The text a key types in the editor, or NULL */
-static const char *key_text(key_event_t ev)
-{
-	if (ev.shift) {
-		switch (ev.key) {
-		case KEY_SQUARE: return "sqrt(";
-		case KEY_EXP:    return "pi";
-		case KEY_LN:     return "e^(";
-		case KEY_LOG:    return "10^(";
-		case KEY_SIN:    return "asin(";
-		case KEY_COS:    return "acos(";
-		case KEY_TAN:    return "atan(";
-		}
-		return NULL;
-	}
-	switch (ev.key) {
-	case KEY_0: return "0";
-	case KEY_1: return "1";
-	case KEY_2: return "2";
-	case KEY_3: return "3";
-	case KEY_4: return "4";
-	case KEY_5: return "5";
-	case KEY_6: return "6";
-	case KEY_7: return "7";
-	case KEY_8: return "8";
-	case KEY_9: return "9";
-	case KEY_DOT: return ".";
-	case KEY_EXP: return "*10^";
-	case KEY_NEG: return "-";
-	case KEY_ADD: return "+";
-	case KEY_SUB: return "-";
-	case KEY_MUL: return "*";
-	case KEY_DIV: return "/";
-	case KEY_LEFTP: return "(";
-	case KEY_RIGHTP: return ")";
-	case KEY_XOT: return "x";
-	case KEY_SQUARE: return "^2";
-	case KEY_POWER: return "^";
-	case KEY_SIN: return "sin(";
-	case KEY_COS: return "cos(";
-	case KEY_TAN: return "tan(";
-	case KEY_LN: return "ln(";
-	case KEY_LOG: return "log(";
-	case KEY_F1: return "abs(";
-	case KEY_F2: return "sqrt(";
-	case KEY_F3: return "pi";
-	case KEY_F4: return "e";
-	case KEY_F5: return "exp(";
-	case KEY_F6: return "floor(";
-	}
-	return NULL;
 }
 
 /* Edits row sel, starting from text (and typing first if given). */
 static void edit(const char *text, const char *first)
 {
-	char buf[TEXT_MAX + 1];
-	strcpy(buf, text);
-	int cursor = strlen(buf), scroll = 0;
+	line_t l;
+	line_set(&l, text, TEXT_CHARS);
+	if (first)
+		line_type(&l, first);
 	const char *msg = NULL;
 
 	for (;;) {
-		if (first) {
-			int n = strlen(first);
-			if (strlen(buf) + n <= TEXT_MAX) {
-				memmove(buf + cursor + n, buf + cursor, strlen(buf + cursor) + 1);
-				memcpy(buf + cursor, first, n);
-				cursor += n;
-			}
-			first = NULL;
-		}
-		if (cursor < scroll)
-			scroll = cursor;
-		if (cursor > scroll + TEXT_CHARS - 1)
-			scroll = cursor - TEXT_CHARS + 1;
-		draw(1, buf, cursor, scroll, msg);
+		draw(1, l.buf, l.cursor, l.scroll, msg);
 		msg = NULL;
 
 		key_event_t ev = getkey_opt(GETKEY_DEFAULT | GETKEY_REP_ALL, NULL);
-		const char *t = key_text(ev);
-		if (t) {
-			first = t;
+		if (line_key(&l, ev, true))
 			continue;
-		}
-		switch (ev.key) {
-		case KEY_LEFT:
-			if (cursor > 0) cursor--;
-			break;
-		case KEY_RIGHT:
-			if (cursor < (int)strlen(buf)) cursor++;
-			break;
-		case KEY_UP:
-			cursor = 0;
-			break;
-		case KEY_DOWN:
-			cursor = strlen(buf);
-			break;
-		case KEY_DEL:
-			if (cursor > 0) {
-				memmove(buf + cursor - 1, buf + cursor, strlen(buf + cursor) + 1);
-				cursor--;
-			}
-			break;
-		case KEY_ACON:
-			buf[0] = 0;
-			cursor = scroll = 0;
-			break;
-		case KEY_EXIT:
+		if (ev.key == KEY_EXIT)
 			return;
-		case KEY_EXE: {
+		if (ev.key == KEY_EXE) {
 			equation_t *e = &eqs[sel];
-			strcpy(e->text, buf);
+			strcpy(e->text, l.buf);
 			eq_compile(e);
 			if (e->text[0] && !e->ok) {
-				cursor = e->errpos;
+				line_move(&l, e->errpos);
 				msg = e->err;
-				break;
+				continue;
 			}
 			e->on = e->text[0] != 0;
 			return;
-		}
 		}
 	}
 }
@@ -224,9 +118,9 @@ void list_screen(void)
 		draw(0, NULL, 0, 0, NULL);
 		key_event_t ev = getkey_opt(GETKEY_DEFAULT, NULL);
 		equation_t *e = &eqs[sel];
-		const char *t = key_text(ev);
+		const char *t = key_text(ev, false);
 		/* typing on a row starts a new expression; F-keys are the list's own here */
-		if (t && !(ev.key >= KEY_F1 && ev.key <= KEY_F6)) {
+		if (t) {
 			edit("", t);
 			continue;
 		}

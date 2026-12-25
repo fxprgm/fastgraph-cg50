@@ -38,6 +38,9 @@ static void bad(const char *src)
 int main(void)
 {
 	ok("1+2*3", 0, 7);
+	ok("x^17", -1.5f, -985.261253f);        /* integer powers of negative numbers, large too */
+	ok("x^18", -1.5f, 1477.89188f);
+	ok("x^-17", -1.5f, -1.01495924e-3f);
 	ok("2x", 3, 6);
 	ok("2x^2", 3, 18);
 	ok("-x^2", 3, -9);

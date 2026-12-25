@@ -104,7 +104,7 @@ int main(void)
 	config_load();
 
 	view_t view;
-	view_reset(&view);
+	view_standard(&view);
 	for (;;) {
 		list_screen();
 		config_save();
