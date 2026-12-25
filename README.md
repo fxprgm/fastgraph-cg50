@@ -8,48 +8,48 @@ them; and shows how long every redraw takes. Curves and text are drawn with smoo
 calculator's CPU has no floating-point unit, so FastGraph compiles each expression to a small bytecode and evaluates it with its own single-precision float arithmetic written in
 integer code, which is much faster than the compiler's generic soft-float routines.
 
-![Four functions graphed in colour, with the trace cursor on a point of interest](docs/images/graphs.png)
+<img src="docs/images/graphs.png" width="396" alt="Four functions graphed in colour, with the trace cursor on a point of interest">
 
 *Four functions, with the trace cursor on a point of interest. The times in the corner come
 from an emulator and do not match a real calculator (see [Speed](#speed)).*
 
-![The Analyze menu over the graph](docs/images/analyze.png)
+<img src="docs/images/analyze.png" width="396" alt="The Analyze menu over the graph">
 
 *The Analyze menu.*
 
-![The area between two curves, shaded, with its value](docs/images/area.png)
+<img src="docs/images/area.png" width="396" alt="The area between two curves, shaded, with its value">
 
 *The signed area between two curves, from one point of interest to another.*
 
-![A sine curve with its derivative, and sliders for its two parameters](docs/images/sliders.png)
+<img src="docs/images/sliders.png" width="396" alt="A sine curve with its derivative, and sliders for its two parameters">
 
 *`a*sin(b*x)` and its derivative `Y1'`, with sliders for a and b.*
 
-![A circle, a shaded inequality and a polar rose](docs/images/relations.png)
+<img src="docs/images/relations.png" width="396" alt="A circle, a shaded inequality and a polar rose">
 
 *An equation, an inequality and a polar curve.*
 
-![A slope field with one solution](docs/images/slopes.png)
+<img src="docs/images/slopes.png" width="396" alt="A slope field with one solution">
 
 *The slope field y' = x - y, with the solution through (0, 0.5).*
 
-![The graph with a table beside it, and a tangent line](docs/images/table.png)
+<img src="docs/images/table.png" width="396" alt="The graph with a table beside it, and a tangent line">
 
 *The table beside the graph, and a tangent.*
 
-![Points with an exponential curve through them](docs/images/regression.png)
+<img src="docs/images/regression.png" width="396" alt="Points with an exponential curve through them">
 
 *Data as a scatter plot, with an exponential regression stored as Y5.*
 
-![The regression screen: model, lists, coefficients, r and r^2](docs/images/regress.png)
+<img src="docs/images/regress.png" width="396" alt="The regression screen: model, lists, coefficients, r and r^2">
 
 *The regression screen. LEFT and RIGHT go through the models.*
 
-![Two box plots, one with an outlier](docs/images/boxplots.png)
+<img src="docs/images/boxplots.png" width="396" alt="Two box plots, one with an outlier">
 
 *Box plots of two lists.*
 
-![The Y= list: six rows with colour, line width and on/off state](docs/images/list.png)
+<img src="docs/images/list.png" width="396" alt="The Y= list: six rows with colour, line width and on/off state">
 
 *The equation list, with the menu of curve types. Each row has a colour, a line width (1 to 6
 pixels) and an on/off switch.*
