@@ -4,8 +4,8 @@ FastGraph is a graphing add-in for the Casio fx-CG50, written with
 [gint](https://git.planet-casio.com/Lephenixnoir/gint). It graphs functions, polar and
 parametric curves, equations and inequalities in x and y, and slope fields; changes them live
 with sliders; finds roots, extrema, intersections and areas; plots data and fits curves to
-them; and shows how long every redraw takes. Curves and text are drawn with smooth edges. The calculator's CPU has no floating-point unit, so FastGraph compiles each expression
-to a small bytecode and evaluates it with its own single-precision float arithmetic written in
+them; and shows how long every redraw takes. Curves and text are drawn with smooth edges. The
+calculator's CPU has no floating-point unit, so FastGraph compiles each expression to a small bytecode and evaluates it with its own single-precision float arithmetic written in
 integer code, which is much faster than the compiler's generic soft-float routines.
 
 ![Four functions graphed in colour, with the trace cursor on a point of interest](docs/images/graphs.png)

@@ -5,13 +5,14 @@ trace, points of interest, analysis, zooms, sliders, references and derivatives,
 tables, tangents, polar and parametric curves, relations and inequalities, slope fields, statistics
 plots and regressions.
 
+The smooth curves and text were tried on a real calculator on 25 December 2026 and look good there.
+(`tools/mkfont.py` sets the font's weight, `reach()` in src/ink.c the lines' thickness.)
+
 **To do on a real calculator** (tested so far on a computer and in an emulator)
 
 - Measure the README's speed table again: the curves are drawn with smooth edges now, which takes
   about a third longer in an emulator. If it's too slow while panning or with sliders, `ink_curve()`
   and `ink_flush()` (src/ink.c) are where the time goes.
-- See how the smooth text and thin lines look on the real screen: `tools/mkfont.py` sets the font's
-  weight, `reach()` in src/ink.c the lines' thickness.
 - See how sliders, trace and the coarse-then-fine drawing of relations feel.
 - Statistics: type a list of 10 or 20 numbers quickly and see that none is lost; draw a scatter plot
   and go through the regression models; time a sine regression (in the emulator: at once for 13
