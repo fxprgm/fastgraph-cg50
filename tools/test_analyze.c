@@ -6,13 +6,18 @@
 #include "../src/view.c"
 #undef PI
 #include "../src/analyze.c"
+#undef fail
+#define scan eqn_scan
+#define fail eqn_fail
+#include "../src/eqn.c"
+#undef fail
 #include <stdio.h>
 
 static int fails;
 #define PI 3.14159265358979323846
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL " __VA_ARGS__); printf("\n"); } } while (0)
 
-static expr_t E[AN_CURVES];
+static expr_t E[6];
 
 static expr_t *comp(int i, const char *s)
 {
@@ -60,9 +65,9 @@ static void jets(void)
 /* All the points of a kind in the window, from both directions, against the expected list */
 static void points(const char *f, an_kind_t kind, const char *g, double lo, double hi, int n, const double *want)
 {
-	const expr_t *c[AN_CURVES] = {comp(0, f), g ? comp(1, g) : NULL};
+	an_curve_t c[2] = {{comp(0, f), 0}, {g ? comp(1, g) : NULL, 0}};
 	for (int dir = 1; dir >= -1; dir -= 2) {
-		an_reset(c, lo, hi);
+		an_reset(c, 2, lo, hi);
 		double x = dir > 0 ? lo - 1 : hi + 1;
 		int k = 0;
 		while (k < 100 && an_next(0, kind, 1, x, dir, dir * 1e9, &x)) {
@@ -125,17 +130,17 @@ static void find(void)
 	P("x-5", AN_ROOT, 0, 4.9997, 5.0004, 5);        /* zoomed far in */
 	P("cos(x)", AN_EXTREMUM, 0, -1e-3, 1e-3, 0);
 
-	const expr_t *c[AN_CURVES] = {comp(0, "3sin(x)")};
+	an_curve_t c[1] = {{comp(0, "3sin(x)"), 0}};
 	double x = 0;
-	an_reset(c, -10, 10);
+	an_reset(c, 1, -10, 10);
 	CHECK(an_nearest(0, AN_ROOT, -1, 3, &x) && near(x, PI, 1e-13), "nearest right %g", x);
 	CHECK(an_nearest(0, AN_ROOT, -1, 3.3, &x) && near(x, PI, 1e-13), "nearest left %g", x);
 	CHECK(an_nearest(0, AN_ROOT, -1, x, &x) && near(x, PI, 1e-13), "nearest here %g", x);
 	CHECK(an_nearest(0, AN_ROOT, -1, 0, &x) && x == 0, "nearest zero %g", x);
 	CHECK(an_nearest(0, AN_EXTREMUM, -1, 1, &x) && an_is_max(0, x), "max");
 	CHECK(an_nearest(0, AN_EXTREMUM, -1, -1, &x) && !an_is_max(0, x), "min");
-	c[0] = comp(0, "2-abs(x)");
-	an_reset(c, -10, 10);
+	c[0].f = comp(0, "2-abs(x)");
+	an_reset(c, 1, -10, 10);
 	CHECK(an_nearest(0, AN_EXTREMUM, -1, 1, &x) && an_is_max(0, x), "corner max");
 }
 
@@ -151,7 +156,8 @@ static void areas(void)
 	};
 	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
 		double a;
-		an_area_t s = an_area(comp(0, t[i].f), t[i].g ? comp(1, t[i].g) : NULL, t[i].a, t[i].b, 150, &a);
+		an_area_t s = an_area(&(an_curve_t){comp(0, t[i].f), 0},
+			t[i].g ? &(an_curve_t){comp(1, t[i].g), 0} : NULL, t[i].a, t[i].b, 150, &a);
 		CHECK(s == t[i].st, "area %s: status %d (%.12g)", t[i].f, s, a);
 		if (t[i].st == AN_OK)
 			CHECK(near(a, t[i].want, 1e-9), "area %s: %.12g, want %.12g", t[i].f, a, t[i].want);
@@ -249,6 +255,170 @@ static void views(void)
 	CHECK(v.ymin < 0 && v.ymax > 395 * 395, "fit x^2: %g %g", v.ymin, v.ymax);
 }
 
+/* Sets the equations; NULL: unchanged */
+static void setup(const char *const t[NEQ])
+{
+	for (int i = 0; i < NEQ; i++)
+		strcpy(eqs[i].text, t[i] ? t[i] : "");
+	eqs_compile();
+	for (int i = 0; i < NEQ; i++)
+		if (t[i])
+			CHECK(eqs[i].ok, "%s: %s at %d", t[i], eqs[i].err, eqs[i].errpos);
+}
+
+static void value_is(int i, int member, double x, double want)
+{
+	double v[3];
+	expr_member = member;
+	expr_eval_jet(&eqs[i].code, x, 0, v);
+	float s = ff_float(expr_eval(&eqs[i].code, ff_of(x)));
+	CHECK(isnan(want) ? isnan(v[0]) : near(v[0], want, 1e-9), "%s [%d] at %g: %.12g, want %.12g", eqs[i].text, member, x, v[0], want);
+	CHECK(isnan(want) ? !isfinite(s) : near(s, want, 2e-5), "%s [%d] at %g: single %g, want %.12g", eqs[i].text, member, x, s, want);
+	expr_member = 0;
+}
+
+static void kinds(void)
+{
+	static const struct { const char *t; int kind; } k[] = {
+		{"x^2-3", K_FUNCTION}, {"y=x^2-3", K_FUNCTION}, {" y = x|0<x<3", K_FUNCTION}, {"x^2|x>0|x<=3", K_FUNCTION},
+		{"{1,2,3}x", K_FUNCTION}, {"r=2cos(3t)", K_POLAR}, {"r=t|0<t<6pi", K_POLAR}, {"r=2", K_POLAR},
+		{"xy=cos(t),sin(t)", K_PARAMETRIC}, {"cos(t),sin(t)|0<=t<=a", K_PARAMETRIC}, {"xy={1,2}cos(t),sin(t)", K_PARAMETRIC},
+		{"x^2+y^2=9", K_RELATION}, {"y<sin(x)", K_RELATION}, {"x=3", K_RELATION}, {"y=x+sin(y)", K_RELATION},
+		{"y>=x|x>0", K_RELATION}, {"9>x^2+y^2", K_RELATION}, {"y'=x-y", K_SLOPES}, {"y'=-x/y|0,1", K_SLOPES}, {"y'=y|a,2", K_SLOPES},
+	};
+	static const char *wrong[] = {
+		"x+t", "r=x", "r=2|0<t", "r=2|0<x<3", "xy=t", "x^2+y^2", "y", "{1,2", "{x,2}", "{1,2,3,4,5,6,7,8,9}", "x|3", "Y7", "Y1'''",
+		"y'=x|0", "x=3=4", "x^2|x=3", "2,", "x<", "Y1(", "g(x)", "x|x<y", "xy=x,t",
+	};
+	memset(eqs, 0, sizeof eqs);
+	for (unsigned i = 0; i < sizeof k / sizeof *k; i++) {
+		strcpy(eqs[0].text, k[i].t);
+		CHECK(eq_parse(&eqs[0]), "%s: %s at %d", k[i].t, eqs[0].err, eqs[0].errpos);
+		CHECK((int)eqs[0].kind == k[i].kind, "%s: kind %d", k[i].t, eqs[0].kind);
+	}
+	for (unsigned i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+		strcpy(eqs[0].text, wrong[i]);
+		CHECK(!eq_parse(&eqs[0]) && eqs[0].err, "%s: accepted", wrong[i]);
+		CHECK(eqs[0].errpos >= 0 && eqs[0].errpos <= (int)strlen(wrong[i]), "%s: errpos %d", wrong[i], eqs[0].errpos);
+	}
+}
+
+static void equations(void)
+{
+	const char *a[NEQ] = {"x^3", "Y1'", "Y1''(2x)+Y2", "a*sin(b*x)", "{1,a,3}x^2", "Y5'+Y4"};
+	setup(a);
+	expr_set_param(0, 2.5);
+	expr_set_param(1, 3);
+	value_is(1, 0, 2, 12);
+	value_is(2, 0, 2, 6 * 4 + 12);
+	value_is(3, 0, 0.4, 2.5 * sin(1.2));
+	value_is(4, 0, 2, 4); value_is(4, 1, 2, 10); value_is(4, 2, 2, 12);
+	value_is(5, 2, 2, 12 + 2.5 * sin(6));
+	CHECK(eqs[5].members == 3 && eqs[5].params == 3, "closure: %d members, params %x", eqs[5].members, eqs[5].params);
+	/* derivatives of derivatives, with an inner function: Y3 = 12x + 3x^2 */
+	double v[3];
+	expr_eval_jet(&eqs[2].code, 1.5, 2, v);
+	CHECK(near(v[1], 12 + 6 * 1.5, 1e-10), "Y3' = %g", v[1]);
+
+	const char *b[NEQ] = {"sin(x)/x", "Y1'", "Y2'", "Y3''", "x|0<x<3", "x^2|x>=1|x<2"};
+	setup(b);
+	double x = 1.3, s = sin(x), c = cos(x);
+	value_is(1, 0, x, c / x - s / (x * x));
+	value_is(2, 0, x, -s / x - 2 * c / (x * x) + 2 * s / (x * x * x));
+	/* sin(x)/x, 4th derivative */
+	value_is(3, 0, x, s / x + 4 * c / pow(x, 2) - 12 * s / pow(x, 3) - 24 * c / pow(x, 4) + 24 * s / pow(x, 5));
+	value_is(4, 0, 1, 1); value_is(4, 0, 0, NAN); value_is(4, 0, 3, NAN); value_is(4, 0, -1, NAN);
+	value_is(5, 0, 1, 1); value_is(5, 0, 2, NAN); value_is(5, 0, 0.5, NAN);
+
+	const char *t[NEQ] = {"r=2|0<t<a", "xy=3cos(t),2sin(t)", "x^2+y^2=9", "y'=x-y|0,b", "x^2|x>Y6(1)", "a"};
+	setup(t);
+	double lo, hi, X[3], Y[3];
+	CHECK(eq_range(&eqs[0], &lo, &hi) && lo == 0 && hi == 2.5, "range %g %g", lo, hi);
+	CHECK(eq_range(&eqs[1], &lo, &hi) && near(hi, 2 * PI, 1e-15), "default range");
+	CHECK(eq_start(&eqs[3], &lo, &hi) && lo == 0 && hi == 3, "start %g %g", lo, hi);
+	eq_point(&eqs[1], 1, 1, X, Y);
+	CHECK(near(X[0], 3 * cos(1), 1e-14) && near(Y[1], 2 * cos(1), 1e-14), "parametric point");
+	eq_point(&eqs[0], 1, 1, X, Y);
+	CHECK(near(Y[0], 2 * sin(1), 1e-14) && near(X[1], -2 * sin(1), 1e-14), "polar point");
+	ff fx, fy;
+	CHECK(eq_point_ff(&eqs[0], ff_of(1), &fx, &fy) && near(ff_float(fy), 2 * sin(1), 1e-6), "polar point, single");
+	expr_set_y(2);
+	value_is(2, 0, 1, 1 + 4 - 9);
+	value_is(4, 0, 3, 9); value_is(4, 0, 2, NAN);
+
+	/* cycles and wrong references */
+	strcpy(eqs[0].text, "Y2"); strcpy(eqs[1].text, "Y1+1"); strcpy(eqs[2].text, "Y3"); strcpy(eqs[3].text, "r=t");
+	strcpy(eqs[4].text, "Y4+x"); strcpy(eqs[5].text, "x");
+	eqs_compile();
+	for (int i = 0; i < 3; i++)
+		CHECK(!eqs[i].ok && !strcmp(eqs[i].err, "refers to itself"), "cycle in Y%d", i + 1);
+	CHECK(eqs[3].ok && !eqs[4].ok && eqs[5].ok, "reference to a polar curve");
+	CHECK(!expr_refs[0] && expr_refs[5], "refs");
+
+	/* analysis of a family member, and of a derivative */
+	const char *m[NEQ] = {"x^2-{1,4,9}", "x^4", "Y2''-12"};
+	setup(m);
+	an_curve_t cv[4] = {{&eqs[0].code, 0}, {&eqs[0].code, 1}, {&eqs[0].code, 2}, {&eqs[2].code, 0}};
+	an_reset(cv, 4, -10, 10);
+	CHECK(an_nearest(1, AN_ROOT, -1, 1, &x) && near(x, 2, 1e-13), "root of member 1: %g", x);
+	CHECK(an_nearest(2, AN_ROOT, -1, 1, &x) && near(x, 3, 1e-13), "root of member 2: %g", x);
+	CHECK(an_nearest(3, AN_ROOT, -1, 2, &x) && near(x, 1, 1e-13), "root of a derivative: %g", x);
+	CHECK(an_nearest(3, AN_EXTREMUM, -1, 2, &x) && x == 0, "extremum of a second derivative: %g", x);
+}
+
+/* Random equations: whatever is typed must not crash, and what compiles must evaluate alike in both
+   precisions (run it with -fsanitize=address,undefined too) */
+static void fuzz(int count)
+{
+	static const char *const part[] = {
+		"x", "x", "x", "y", "t", "1", "2", "0.5", "3", "a", "b", "k", "+", "-", "*", "/", "^", "^2", "(", "(", ")", ")", ")",
+		"sin(", "cos(", "tan(", "asin(", "atan(", "sqrt(", "ln(", "exp(", "abs(", "floor(", "tanh(", "sinh(", "{", "}", ",", "|", "<", ">", "=", "<=",
+		"Y1", "Y2", "Y3", "'", "Y4(", "r=", "xy=", "y=", "y'=", "pi", "e", "{1,2,3}", "|0<x<3", " ", "|0<t<6pi",
+	};
+	unsigned seed = 1;
+	int good = 0, differ = 0, values = 0;
+	for (int n = 0; n < count; n++) {
+		for (int i = 0; i < NEQ; i++) {
+			if (i != n % NEQ && n)
+				continue;
+			char *s = eqs[i].text;
+			s[0] = 0;
+			seed = seed * 1103515245 + 12345;
+			for (int k = 1 + (seed >> 16) % 14; k > 0; k--) {
+				seed = seed * 1103515245 + 12345;
+				const char *w = part[(seed >> 16) % (sizeof part / sizeof *part)];
+				if (strlen(s) + strlen(w) <= TEXT_MAX)
+					strcat(s, w);
+			}
+		}
+		eqs_compile();
+		for (int i = 0; i < NEQ; i++) {
+			equation_t *e = &eqs[i];
+			CHECK(e->ok || !e->text[0] || (e->err && e->errpos >= 0 && e->errpos <= (int)strlen(e->text)), "%s: no error", e->text);
+			if (!e->ok)
+				continue;
+			good++;
+			double x[3], y[3], lo, hi;
+			ff fx, fy;
+			eq_range(e, &lo, &hi);
+			eq_start(e, &lo, &hi);
+			for (expr_member = 0; expr_member < e->members; expr_member++) {
+				expr_set_y(0.7);
+				eq_point(e, 1.3, 1, x, y);
+				bool ok = eq_point_ff(e, ff_of(1.3f), &fx, &fy);
+				if (e->kind == K_FUNCTION && ok && isfinite(y[0]) && fabs(y[0]) < 1e6) {
+					values++;
+					differ += fabs(ff_float(fy) - y[0]) > 1e-3 * (1 + fabs(y[0]));
+				}
+			}
+			expr_member = 0;
+		}
+	}
+	printf("fuzz: %d compiled, %d values, %d differ\n", good, values, differ);
+	/* ill-conditioned ones differ, such as tan near a pole */
+	CHECK(good > count / 10 && differ < values / 100, "fuzz");
+}
+
 int main(void)
 {
 	jets();
@@ -256,6 +426,9 @@ int main(void)
 	areas();
 	numbers();
 	views();
+	kinds();
+	equations();
+	fuzz(100000);
 	double c;
 	CHECK(expr_const(comp(0, "2pi/3"), &c) && near(c, 2 * PI / 3, 1e-15), "constant");
 	CHECK(!expr_const(comp(0, "2x"), &c), "2x is not constant");

@@ -8,7 +8,13 @@
 #include <stdbool.h>
 #include "expr.h"
 
-#define AN_CURVES 6
+/* A function and which member of its family */
+typedef struct {
+	const expr_t *f;
+	int member;
+} an_curve_t;
+
+#define AN_CURVES (EXPR_REFS * EXPR_MAX_MEMBERS)
 
 typedef enum {
 	AN_ROOT,        /* also where the curve touches the axis, or its domain ends on it */
@@ -17,8 +23,8 @@ typedef enum {
 	AN_CROSS,       /* intersection with the curve `other` */
 } an_kind_t;
 
-/* Starts afresh: curves[i] is NULL for a curve that isn't shown */
-void an_reset(const expr_t *const curves[AN_CURVES], double xmin, double xmax);
+/* Starts afresh with n curves on a window. Curves whose f is NULL are ignored. */
+void an_reset(const an_curve_t *curves, int n, double xmin, double xmax);
 
 /* The first point of that kind strictly to the right (dir = 1) or left (-1) of x, not beyond
    limit, within the window */
@@ -37,4 +43,4 @@ typedef enum { AN_OK, AN_ROUGH, AN_UNDEFINED } an_area_t;
 
 /* The integral from a to b of f, or of f - g if g isn't NULL. effort limits the time spent on
    difficult ones: 150 is thorough. */
-an_area_t an_area(const expr_t *f, const expr_t *g, double a, double b, int effort, double *area);
+an_area_t an_area(const an_curve_t *f, const an_curve_t *g, double a, double b, int effort, double *area);

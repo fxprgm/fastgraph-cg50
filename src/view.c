@@ -3,13 +3,27 @@
 #include <math.h>
 #include <stdlib.h>
 
+int plot_w = PLOT_W;
+
 #define PI 3.14159265358979323846
 
 void view_square(view_t *v)
 {
-	double c = (v->ymin + v->ymax) / 2, h = (v->xmax - v->xmin) * PLOT_H / PLOT_W;
+	double c = (v->ymin + v->ymax) / 2, h = (v->xmax - v->xmin) * PLOT_H / plot_w;
 	v->ymin = c - h / 2;
 	v->ymax = c + h / 2;
+}
+
+void view_square_out(view_t *v)
+{
+	double w = v->xmax - v->xmin, h = v->ymax - v->ymin, c = (v->xmin + v->xmax) / 2;
+	if (h * plot_w > w * PLOT_H) {
+		w = h * plot_w / PLOT_H;
+		v->xmin = c - w / 2;
+		v->xmax = c + w / 2;
+	}
+	else
+		view_square(v);
 }
 
 void view_standard(view_t *v)
@@ -54,7 +68,7 @@ bool view_valid(const view_t *v)
 
 double view_trace_step(const view_t *v)
 {
-	double px = (v->xmax - v->xmin) / PLOT_W;
+	double px = (v->xmax - v->xmin) / plot_w;
 	if (v->pi) {
 		for (int d = 192; d >= 3; d /= 2)
 			if (PI / d >= px)
@@ -66,7 +80,7 @@ double view_trace_step(const view_t *v)
 
 double view_xtick(const view_t *v, int *m, int *e, int *den)
 {
-	double raw = (v->xmax - v->xmin) * 44 / PLOT_W;
+	double raw = (v->xmax - v->xmin) * 44 / plot_w;
 	*den = 0;
 	if (v->pi) {
 		static const signed char steps[][2] = {

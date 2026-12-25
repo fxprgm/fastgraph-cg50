@@ -3,27 +3,47 @@
 #include <math.h>
 #include <string.h>
 
-/* Nodes 0..SEGMENTS at xmin + (i - 1/2) dx: half a pixel off the window's edges, so that they miss
+/* Nodes 0..segments at xmin + (i - 1/2) dx: half a pixel off the window's edges, so that they miss
    the round numbers where roots and poles like to be */
-#define SEGMENTS (PLOT_W + 1)
+#define MAX_SEGMENTS (PLOT_W + 1)
+static int segments;
 
 typedef struct {
 	double v[3];
 } jet_t;
 
-static const expr_t *curve[AN_CURVES];
+static an_curve_t curve[AN_CURVES];
+static int ncurves;
 static double x0, dx, xlo, xhi;
-static jet_t cache[AN_CURVES][SEGMENTS + 1];
-static signed char have[AN_CURVES][SEGMENTS + 1];       /* derivatives known, -1: none */
 
-void an_reset(const expr_t *const curves[AN_CURVES], double xmin, double xmax)
+/* The samples of the last few curves used */
+#define SLOTS 8
+static struct {
+	int curve, used;
+	jet_t v[MAX_SEGMENTS + 1];
+	signed char have[MAX_SEGMENTS + 1];     /* derivatives known, -1: none */
+} cache[SLOTS];
+static int clock;
+
+void an_reset(const an_curve_t *curves, int n, double xmin, double xmax)
 {
-	memcpy(curve, curves, sizeof curve);
+	memcpy(curve, curves, n * sizeof *curve);
+	ncurves = n;
+	segments = plot_w + 1;
 	xlo = xmin;
 	xhi = xmax;
-	dx = (xmax - xmin) / PLOT_W;
+	dx = (xmax - xmin) / plot_w;
 	x0 = xmin - dx / 2;
-	memset(have, -1, sizeof have);
+	clock = 0;
+	for (int i = 0; i < SLOTS; i++) {
+		cache[i].curve = -1;
+		cache[i].used = 0;
+	}
+}
+
+static bool usable(int c)
+{
+	return c >= 0 && c < ncurves && curve[c].f;
 }
 
 double an_eps(void)
@@ -36,13 +56,19 @@ static double node_x(int i)
 	return x0 + i * dx;
 }
 
+static void value(const an_curve_t *c, double x, int order, double *v)
+{
+	expr_member = c->member;
+	expr_eval_jet(c->f, x, order, v);
+}
+
 /* The function under study is curve c, minus curve o if o >= 0 */
 static void eval(int c, int o, double x, int order, double *v)
 {
-	expr_eval_jet(curve[c], x, order, v);
+	value(&curve[c], x, order, v);
 	if (o >= 0) {
 		double w[3];
-		expr_eval_jet(curve[o], x, order, w);
+		value(&curve[o], x, order, w);
 		for (int k = 0; k <= order; k++)
 			v[k] -= w[k];
 	}
@@ -50,11 +76,25 @@ static void eval(int c, int o, double x, int order, double *v)
 
 static const double *sample(int c, int i, int order)
 {
-	if (have[c][i] < order) {
-		expr_eval_jet(curve[c], node_x(i), order, cache[c][i].v);
-		have[c][i] = order;
+	int s = 0;
+	for (int k = 0; k < SLOTS; k++) {
+		if (cache[k].curve == c) {
+			s = k;
+			break;
+		}
+		if (cache[k].used < cache[s].used)
+			s = k;
 	}
-	return cache[c][i].v;
+	if (cache[s].curve != c) {
+		cache[s].curve = c;
+		memset(cache[s].have, -1, sizeof cache[s].have);
+	}
+	cache[s].used = ++clock;
+	if (cache[s].have[i] < order) {
+		value(&curve[c], node_x(i), order, cache[s].v[i].v);
+		cache[s].have[i] = order;
+	}
+	return cache[s].v[i].v;
 }
 
 static void node(int c, int o, int i, int order, double *v)
@@ -242,17 +282,17 @@ static int segment(int c, an_kind_t kind, int o, int i, double *out)
 
 bool an_next(int c, an_kind_t kind, int o, double x, int dir, double limit, double *found)
 {
-	if (!curve[c] || (kind == AN_CROSS && (o < 0 || !curve[o])))
+	if (!usable(c) || (kind == AN_CROSS && !usable(o)))
 		return false;
 	double pos = (x - x0) / dx, eps = an_eps();
 	/* one segment early, for a point just at the boundary */
-	int i = pos < 0 ? 0 : pos > SEGMENTS - 1 ? SEGMENTS - 1 : (int)pos;
+	int i = pos < 0 ? 0 : pos > segments - 1 ? segments - 1 : (int)pos;
 	i -= dir;
 	if (i < 0)
 		i = 0;
-	if (i >= SEGMENTS)
-		i = SEGMENTS - 1;
-	for (; i >= 0 && i < SEGMENTS; i += dir) {
+	if (i >= segments)
+		i = segments - 1;
+	for (; i >= 0 && i < segments; i += dir) {
 		if ((dir > 0 && node_x(i) > limit) || (dir < 0 && node_x(i + 1) < limit))
 			return false;
 		double r[2];
@@ -309,17 +349,17 @@ static const double g_w[4] = {
 	0.381830050505118944950369775488975, 0.417959183673469387755102040816327,
 };
 
-static double height(const expr_t *f, const expr_t *g, double x)
+static double height(const an_curve_t *f, const an_curve_t *g, double x)
 {
 	double v[3], w[3];
-	expr_eval_jet(f, x, 0, v);
+	value(f, x, 0, v);
 	if (!g)
 		return v[0];
-	expr_eval_jet(g, x, 0, w);
+	value(g, x, 0, w);
 	return v[0] - w[0];
 }
 
-static double gk(const expr_t *f, const expr_t *g, double a, double b, double *err)
+static double gk(const an_curve_t *f, const an_curve_t *g, double a, double b, double *err)
 {
 	double c = (a + b) / 2, h = (b - a) / 2, k = 0, s = 0;
 	for (int i = 0; i < 8; i++) {
@@ -334,7 +374,7 @@ static double gk(const expr_t *f, const expr_t *g, double a, double b, double *e
 	return k * h;
 }
 
-an_area_t an_area(const expr_t *f, const expr_t *g, double a, double b, int effort, double *area)
+an_area_t an_area(const an_curve_t *f, const an_curve_t *g, double a, double b, int effort, double *area)
 {
 	/* Intervals still to do, the leftmost on top; each is halved until its error is small */
 	enum { PANELS = 4, DEPTH = 24 };

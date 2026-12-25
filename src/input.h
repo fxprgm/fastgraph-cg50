@@ -4,8 +4,12 @@
 #include <gint/keyboard.h>
 #include "app.h"
 
-/* The text a key types, or NULL. F1 to F6 type functions too if fkeys is set. */
-const char *key_text(key_event_t ev, bool fkeys);
+/* The text a key types, or NULL. fkeys: what F1 to F5 type, or NULL. */
+const char *key_text(key_event_t ev, const char *const *fkeys);
+
+/* What the F-keys type in the editor, a page at a time; F6 goes to the next page */
+#define EDIT_PAGES 5
+extern const char *const edit_keys[EDIT_PAGES][6];
 
 /* A line of text being edited, of which `shown` characters fit on the screen */
 typedef struct {
@@ -17,7 +21,7 @@ void line_set(line_t *l, const char *text, int shown);
 void line_type(line_t *l, const char *text);
 void line_move(line_t *l, int cursor);
 /* Typing, deleting and moving; false if the key means nothing to the line */
-bool line_key(line_t *l, key_event_t ev, bool fkeys);
+bool line_key(line_t *l, key_event_t ev, const char *const *fkeys);
 
 /* The labels of F1 to F6 at the bottom of the screen; fkey_tab: one of them, or shown pressed */
 void fkey_bar(const char *const labels[6]);

@@ -4,7 +4,9 @@
 //   term    := unary (('*' | '/') unary | unary)*      -- the bare case is 2x, 3sin(x), (x+1)(x-1)
 //   unary   := ('-' | '+') unary | power
 //   power   := primary ('^' unary)?                    -- right-associative, 2^-x allowed
-//   primary := number | x | pi | e | name '(' expr ')' | '(' expr ')'
+//   primary := number | x | y | t | pi | e | parameter | name '(' expr ')' | '(' expr ')'
+//            | '{' item (',' item)* '}' | 'Y' digit "'"* ('(' expr ')')?
+//   where   := expr ('|' expr (('<' | '<=' | '>' | '>=') expr)+)*
 //
 // So -x^2 = -(x^2) and 2x^2 = 2(x^2), as on a calculator. Numbers are single-precision floats in
 // our own fast arithmetic (ff.h): the CPU has no FPU. Constant sub-expressions are folded while
@@ -22,6 +24,13 @@
 
 enum {
 	OP_CONST, OP_X, OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_POW, OP_NEG, OP_SQR, OP_FN,
+	OP_Y,
+	OP_PARAM,       /* fn: which */
+	OP_LIST,        /* fn: length; that many items follow, of which one is taken */
+	OP_ITEM, OP_ITEM_PARAM,
+	OP_CALL,        /* fn: equation | derivative << 4 */
+	OP_LT, OP_LE, OP_GT, OP_GE, OP_AND,
+	OP_WHERE,       /* value, condition: undefined where that is 0 */
 };
 
 enum {
@@ -38,6 +47,26 @@ static const struct { const char *name; int fn; } functions[] = {
 	{"abs", F_ABS}, {"exp", F_EXP}, {"log", F_LOG}, {"ln", F_LN},
 };
 
+const char expr_param_names[EXPR_PARAMS + 1] = "abcdkn";
+double expr_param[EXPR_PARAMS] = {1, 1, 1, 1, 1, 1};
+static ff param_ff[EXPR_PARAMS] = {FF_ONE, FF_ONE, FF_ONE, FF_ONE, FF_ONE, FF_ONE};
+const expr_t *expr_refs[EXPR_REFS];
+int expr_member;
+ff expr_y;
+static double y_d;
+
+void expr_set_param(int i, double v)
+{
+	expr_param[i] = v;
+	param_ff[i] = ff_of((float)v);
+}
+
+void expr_set_y(double y)
+{
+	y_d = y;
+	expr_y = ff_of((float)y);
+}
+
 typedef struct {
 	expr_t *e;
 	const char *src;
@@ -46,6 +75,7 @@ typedef struct {
 	const char *errp;
 	int depth;
 	int maxdepth;
+	unsigned vars;
 } parser_t;
 
 static void fail(parser_t *ps, const char *msg)
@@ -62,7 +92,7 @@ static void skip(parser_t *ps)
 		ps->p++;
 }
 
-static int is_binary(int op)
+static int foldable(int op)
 {
 	return op == OP_ADD || op == OP_SUB || op == OP_MUL || op == OP_DIV || op == OP_POW;
 }
@@ -73,12 +103,12 @@ static void fold(expr_t *e)
 {
 	expr_insn_t *c = e->code;
 	int n = e->n, op = c[n - 1].op;
-	int arity = is_binary(op) ? 2 : (op == OP_NEG || op == OP_SQR || op == OP_FN) ? 1 : 0;
+	int arity = foldable(op) ? 2 : (op == OP_NEG || op == OP_SQR || op == OP_FN) ? 1 : 0;
 	if (!arity || n < arity + 1)
 		return;
 	int consts = c[n - 2].op == OP_CONST && (arity == 1 || c[n - 3].op == OP_CONST);
 	if (consts) {
-		expr_t tmp;
+		expr_t tmp = {0};
 		memcpy(tmp.code, c + n - 1 - arity, (arity + 1) * sizeof *c);
 		memcpy(tmp.dval, e->dval + n - 1 - arity, (arity + 1) * sizeof *e->dval);
 		tmp.n = arity + 1;
@@ -104,9 +134,9 @@ static void emit(parser_t *ps, int op, int fn, double val)
 	}
 	ps->e->dval[ps->e->n] = val;
 	ps->e->code[ps->e->n++] = (expr_insn_t){op, fn, ff_of((float)val)};
-	if (op == OP_CONST || op == OP_X)
+	if (op == OP_CONST || op == OP_X || op == OP_Y || op == OP_PARAM || op == OP_LIST)
 		ps->depth++;
-	else if (is_binary(op))
+	else if (foldable(op) || (op >= OP_LT && op <= OP_WHERE))
 		ps->depth--;
 	if (ps->depth > ps->maxdepth)
 		ps->maxdepth = ps->depth;
@@ -117,11 +147,117 @@ static void emit(parser_t *ps, int op, int fn, double val)
 static int starts_primary(parser_t *ps)
 {
 	char c = *ps->p;
-	return (c >= '0' && c <= '9') || c == '.' || c == '(' || (c >= 'a' && c <= 'z');
+	return (c >= '0' && c <= '9') || c == '.' || c == '(' || c == '{' || c == 'Y' || (c >= 'a' && c <= 'z');
 }
 
 static void parse_expr(parser_t *ps);
 static void parse_unary(parser_t *ps);
+
+static int param_index(char c)
+{
+	const char *p = c ? strchr(expr_param_names, c) : NULL;
+	return p ? (int)(p - expr_param_names) : -1;
+}
+
+static void variable(parser_t *ps, int op, unsigned use, unsigned need, const char *msg)
+{
+	if (!(ps->vars & need)) {
+		fail(ps, msg);
+		return;
+	}
+	ps->p++;
+	ps->e->uses |= use;
+	emit(ps, op, 0, 0);
+}
+
+/* {1,2,3}: constants or parameters */
+static void parse_list(parser_t *ps)
+{
+	static int inside;      /* an item is an expression of its own, which takes much stack */
+	expr_t *e = ps->e;
+	int at = e->n, count = 0;
+	if (inside) {
+		fail(ps, "a list in a list");
+		return;
+	}
+	emit(ps, OP_LIST, 0, 0);
+	do {
+		ps->p++;
+		expr_t item;
+		const char *err, *start = ps->p;
+		inside = 1;
+		int bad = expr_scan(&item, &ps->p, 0, 0, 0, &err);
+		inside = 0;
+		if (bad) {
+			fail(ps, err);
+			return;
+		}
+		if (item.n != 1 || (item.code[0].op != OP_CONST && item.code[0].op != OP_PARAM)) {
+			ps->p = start;
+			fail(ps, "a number or one letter expected");
+			return;
+		}
+		if (++count > EXPR_MAX_MEMBERS) {
+			fail(ps, "too many in the list");
+			return;
+		}
+		e->params |= item.params;
+		e->uses |= item.uses;
+		emit(ps, item.code[0].op == OP_CONST ? OP_ITEM : OP_ITEM_PARAM, item.code[0].fn, item.dval[0]);
+		skip(ps);
+	} while (*ps->p == ',');
+	if (*ps->p != '}') {
+		fail(ps, "'}' expected");
+		return;
+	}
+	ps->p++;
+	if (ps->err)
+		return;
+	e->code[at].fn = count;
+	if (count > e->members)
+		e->members = count;
+}
+
+/* Y1, Y1', Y1''(2x) */
+static void parse_reference(parser_t *ps)
+{
+	int k = ps->p[1] - '1', primes = 0;
+	if (k < 0 || k >= EXPR_REFS) {
+		fail(ps, "Y1 to Y6 expected");
+		return;
+	}
+	ps->p += 2;
+	while (*ps->p == '\'') {
+		ps->p++;
+		primes++;
+	}
+	if (primes > 2) {
+		fail(ps, "at most two '");
+		return;
+	}
+	ps->e->refs |= 1 << k;
+	if (primes > ps->e->primes[k])
+		ps->e->primes[k] = primes;
+	if (*ps->p == '(') {
+		ps->p++;
+		parse_expr(ps);
+		skip(ps);
+		if (*ps->p != ')') {
+			fail(ps, "')' expected");
+			return;
+		}
+		ps->p++;
+	}
+	else if (!(ps->vars & EXPR_X)) {
+		fail(ps, "'(' expected");
+		return;
+	}
+	else {
+		ps->e->uses |= EXPR_X;
+		emit(ps, OP_X, 0, 0);
+	}
+	emit(ps, OP_CALL, k | primes << 4, 0);
+}
 
 static void parse_primary(parser_t *ps)
 {
@@ -183,8 +319,31 @@ static void parse_primary(parser_t *ps)
 		return;
 	}
 	if (*p == 'x') {
+		variable(ps, OP_X, EXPR_X, EXPR_X, ps->vars & EXPR_T ? "t expected, not x" : "a number, without x");
+		return;
+	}
+	if (*p == 't') {
+		variable(ps, OP_X, EXPR_X, EXPR_T, "t is for r= and xy= curves");
+		return;
+	}
+	if (*p == 'y') {
+		variable(ps, OP_Y, EXPR_Y, EXPR_Y, "y can't be used here");
+		return;
+	}
+	if (*p == 'Y') {
+		parse_reference(ps);
+		return;
+	}
+	if (*p == '{') {
+		parse_list(ps);
+		return;
+	}
+	if (param_index(*p) >= 0) {
+		int i = param_index(*p);
 		ps->p = p + 1;
-		emit(ps, OP_X, 0, 0);
+		ps->e->uses |= EXPR_PARAM;
+		ps->e->params |= 1 << i;
+		emit(ps, OP_PARAM, i, 0);
 		return;
 	}
 	if (*p == 'e') {
@@ -267,31 +426,111 @@ static void parse_expr(parser_t *ps)
 	}
 }
 
-int expr_compile(expr_t *e, const char *src, const char **err, int *errpos)
+static int parse_relop(parser_t *ps)
 {
-	parser_t ps = {.e = e, .src = src, .p = src};
-	e->n = 0;
-	skip(&ps);
-	// A leading "y=" is accepted and ignored
-	if (ps.p[0] == 'y' && ps.p[1] == '=')
-		ps.p += 2;
+	skip(ps);
+	int op = *ps->p == '<' ? OP_LT : *ps->p == '>' ? OP_GT : -1;
+	if (op < 0)
+		return op;
+	ps->p++;
+	if (*ps->p == '=') {
+		ps->p++;
+		op++;
+	}
+	return op;
+}
+
+/* a < b < c: a<b and b<c, for which the code of b is repeated */
+static void parse_condition(parser_t *ps)
+{
+	expr_t *e = ps->e;
+	parse_expr(ps);
+	int op = parse_relop(ps);
+	if (op < 0) {
+		fail(ps, "'<' or '>' expected");
+		return;
+	}
+	for (int first = 1; op >= 0 && !ps->err; first = 0) {
+		int from = e->n;
+		parse_expr(ps);
+		int to = e->n;
+		emit(ps, op, 0, 0);
+		if (!first)
+			emit(ps, OP_AND, 0, 0);
+		op = parse_relop(ps);
+		if (op < 0 || ps->err)
+			break;
+		if (e->n + to - from > EXPR_MAX_CODE) {
+			fail(ps, "expression too long");
+			return;
+		}
+		memcpy(e->code + e->n, e->code + from, (to - from) * sizeof *e->code);
+		memcpy(e->dval + e->n, e->dval + from, (to - from) * sizeof *e->dval);
+		e->n += to - from;
+		ps->depth++;    /* and what it needed before is one deeper now */
+		ps->maxdepth++;
+	}
+}
+
+int expr_scan(expr_t *e, const char **src, unsigned vars, int where, int append, const char **err)
+{
+	parser_t ps = {.e = e, .src = *src, .p = *src, .vars = vars};
+	if (append)
+		ps.depth = ps.maxdepth = 1;
+	else {
+		memset(e, 0, sizeof *e);
+		e->members = 1;
+	}
 	skip(&ps);
 	if (!*ps.p)
-		fail(&ps, "empty");
+		fail(&ps, append ? "unexpected end" : "empty");
 	else
 		parse_expr(&ps);
 	skip(&ps);
-	if (!ps.err && *ps.p)
-		fail(&ps, *ps.p == ')' ? "too many ')'" : "unexpected character");
+	while (where && !ps.err && *ps.p == '|') {
+		ps.p++;
+		parse_condition(&ps);
+		emit(&ps, OP_WHERE, 0, 0);
+		skip(&ps);
+	}
 	if (!ps.err && ps.maxdepth > EXPR_MAX_STACK)
 		fail(&ps, "expression too deep");
 	if (ps.err) {
+		*src = ps.errp;
 		*err = ps.err;
-		*errpos = ps.errp - src;
 		e->n = 0;
 		return -1;
 	}
+	*src = ps.p;
 	return 0;
+}
+
+void expr_subtract(expr_t *e)
+{
+	if (e->n < EXPR_MAX_CODE) {
+		e->dval[e->n] = 0;
+		e->code[e->n++] = (expr_insn_t){OP_SUB, 0, 0};
+	}
+}
+
+int expr_compile(expr_t *e, const char *src, const char **err, int *errpos)
+{
+	const char *p = src;
+	while (*p == ' ')
+		p++;
+	// A leading "y=" is accepted and ignored
+	if (p[0] == 'y' && p[1] == '=')
+		p += 2;
+	int r = expr_scan(e, &p, EXPR_X, 1, 0, err);
+	if (!r && *p) {
+		*err = *p == ')' ? "too many ')'" : "unexpected character";
+		r = -1;
+	}
+	if (r) {
+		*errpos = p - src;
+		e->n = 0;
+	}
+	return r;
 }
 
 static ff power(ff a, ff b)
@@ -314,6 +553,172 @@ static ff power(ff a, ff b)
 		return odd ? ff_neg(r) : r;
 	}
 	return ff_pow(a, b);
+}
+
+static double dpower(double a, double b)
+{
+	/* The same rule as power(), so both precisions have the same domain */
+	if (fabs(b) < 16.5 && b == (int)b) {
+		double r = 1;
+		int k = (int)b, m = k < 0 ? -k : k;
+		while (m--)
+			r *= a;
+		return k < 0 ? 1 / r : r;
+	}
+	return pow(a, b);
+}
+
+static ff ff_sinh(ff p, ff m)
+{
+	return ff_mul(ff_sub(p, m), ff_of(0.5f));
+}
+
+static ff ff_tanh(ff a)
+{
+	if (ff_lt(ff_of(9.0f), ff_abs(a)))
+		return (a & FF_SIGN) | FF_ONE;
+	ff t = ff_exp(ff_add(a, a));
+	return ff_div(ff_sub(t, FF_ONE), ff_add(t, FF_ONE));
+}
+
+/* sinh, given exp(a) and exp(-a), which cancel near 0 */
+static double dsinh(double a, double p, double m)
+{
+	return fabs(a) < 1e-3 ? a * (1 + a * a / 6) : (p - m) / 2;
+}
+
+/* One more than the highest order: 2 for the analysis, and the 's in the expressions */
+#define EXPR_ORDERS (2 + EXPR_MAX_PRIMES + 1)
+
+#define T double
+#define J(name) dj_##name
+#define LIT(v) (v)
+#define INT(i) ((double)(i))
+#define ADD(a, b) ((a) + (b))
+#define SUB(a, b) ((a) - (b))
+#define MUL(a, b) ((a) * (b))
+#define DIV(a, b) ((a) / (b))
+#define NEG(a) (-(a))
+#define ISZERO(a) ((a) == 0)
+#define LESS(a, b) ((a) < (b))
+#define FINITE(a) isfinite(a)
+#define CONSTANT(e, i) ((e)->dval[i])
+#define PARAM(i) expr_param[i]
+#define Y_VALUE y_d
+#define VAL_SIN sin
+#define VAL_COS cos
+#define VAL_TAN tan
+#define VAL_ASIN asin
+#define VAL_ACOS acos
+#define VAL_ATAN atan
+#define VAL_SINH dsinh
+#define VAL_TANH tanh
+#define VAL_SQRT sqrt
+#define VAL_LN log
+#define VAL_EXP exp
+#define VAL_FLOOR floor
+#define VAL_POW dpower
+#include "taylor.inc"
+
+#define T ff
+#define J(name) fj_##name
+#define LIT(v) ff_of((float)(v))
+#define INT(i) ff_from_int(i)
+#define ADD ff_add
+#define SUB ff_sub
+#define MUL ff_mul
+#define DIV ff_div
+#define NEG ff_neg
+#define ISZERO(a) (!((a) & ~FF_SIGN))
+#define LESS ff_lt
+#define FINITE ff_finite
+#define CONSTANT(e, i) ((e)->code[i].val)
+#define PARAM(i) param_ff[i]
+#define Y_VALUE expr_y
+#define VAL_SIN ff_sin
+#define VAL_COS ff_cos
+#define VAL_TAN ff_tan
+#define VAL_ASIN ff_asin
+#define VAL_ACOS ff_acos
+#define VAL_ATAN ff_atan
+#define VAL_SINH(a, p, m) ff_sinh(p, m)
+#define VAL_TANH ff_tanh
+#define VAL_SQRT ff_sqrt
+#define VAL_LN ff_log
+#define VAL_EXP ff_exp
+#define VAL_FLOOR ff_floor
+#define VAL_POW power
+#include "taylor.inc"
+
+void expr_eval_jet(const expr_t *e, double x, int order, double out[3])
+{
+	double in[EXPR_ORDERS] = {x, 1}, c[EXPR_ORDERS];
+	dj_eval(e, in, order, c);
+	out[0] = c[0];
+	if (order >= 1)
+		out[1] = c[1];
+	if (order >= 2)
+		out[2] = 2 * c[2];
+}
+
+int expr_const(const expr_t *e, double *v)
+{
+	double out[3];
+	if (e->uses & (EXPR_X | EXPR_Y))
+		return 0;
+	expr_eval_jet(e, 0, 0, out);
+	*v = out[0];
+	return 1;
+}
+
+/* The rarer instructions of expr_eval, on its stack; *pc is left at the last one used. Apart, so
+   that the fast path stays small. Returns the new stack pointer. */
+static int __attribute__((noinline)) eval_other(ff *st, int sp, const expr_insn_t **pc)
+{
+	const expr_insn_t *c = *pc;
+	switch (c->op) {
+	case OP_LIST: {
+		const expr_insn_t *i = c + 1 + (expr_member < c->fn ? expr_member : c->fn - 1);
+		st[sp++] = i->op == OP_ITEM ? i->val : param_ff[i->fn];
+		*pc = c + c->fn;
+		break;
+	}
+	case OP_CALL: {
+		int d = c->fn >> 4;
+		const expr_t *f = expr_refs[c->fn & 15];
+		if (!f)
+			st[sp - 1] = FF_NAN;
+		else if (!d)
+			st[sp - 1] = expr_eval(f, st[sp - 1]);
+		else {
+			ff in[EXPR_ORDERS] = {st[sp - 1], FF_ONE}, out[EXPR_ORDERS];
+			fj_eval(f, in, d, out);
+			st[sp - 1] = d == 2 ? ff_add(out[2], out[2]) : out[1];
+		}
+		break;
+	}
+	case OP_LT: case OP_LE: case OP_GT: case OP_GE: {
+		ff a = st[sp - 2], b = st[sp - 1];
+		int r = 0;
+		if (ff_finite(a) && ff_finite(b))
+			r = c->op == OP_LT ? ff_lt(a, b) : c->op == OP_GT ? ff_lt(b, a) :
+			    c->op == OP_LE ? !ff_lt(b, a) : !ff_lt(a, b);
+		sp--;
+		st[sp - 1] = r ? FF_ONE : 0;
+		break;
+	}
+	case OP_AND:
+		sp--;
+		if (!st[sp])
+			st[sp - 1] = 0;
+		break;
+	case OP_WHERE:
+		sp--;
+		if (!st[sp])
+			st[sp - 1] = FF_NAN;
+		break;
+	}
+	return sp;
 }
 
 ff expr_eval(const expr_t *e, ff x)
@@ -351,14 +756,7 @@ ff expr_eval(const expr_t *e, ff x)
 				t = ff_exp(a);
 				a = ff_mul(ff_add(t, ff_div(FF_ONE, t)), ff_of(0.5f));
 				break;
-			case F_TANH:
-				if (ff_lt(ff_of(9.0f), ff_abs(a)))
-					a = (a & FF_SIGN) | FF_ONE;
-				else {
-					t = ff_exp(ff_add(a, a));
-					a = ff_div(ff_sub(t, FF_ONE), ff_add(t, FF_ONE));
-				}
-				break;
+			case F_TANH:  a = ff_tanh(a); break;
 			case F_SQRT:  a = ff_sqrt(a); break;
 			case F_ABS:   a = ff_abs(a); break;
 			case F_LN:    a = ff_log(a); break;
@@ -370,208 +768,10 @@ ff expr_eval(const expr_t *e, ff x)
 			st[sp - 1] = a;
 			break;
 		}
+		case OP_Y:     st[sp++] = expr_y; break;
+		case OP_PARAM: st[sp++] = param_ff[c->fn]; break;
+		default:       sp = eval_other(st, sp, &c); break;
 		}
 	}
 	return st[0];
-}
-
-static double dpower(double a, double b)
-{
-	/* The same rule as power(), so both precisions have the same domain */
-	if (fabs(b) < 16.5 && b == (int)b) {
-		double r = 1;
-		int k = (int)b, m = k < 0 ? -k : k;
-		while (m--)
-			r *= a;
-		return k < 0 ? 1 / r : r;
-	}
-	return pow(a, b);
-}
-
-/* u := g(u), given g and its derivatives at u: the chain rule. Where u is constant the result is
-   too, even if g's derivative is infinite there. */
-static void chain(double *u, int order, double g0, double g1, double g2)
-{
-	double d1 = u[1], d2 = u[2];
-	u[0] = g0;
-	if (order >= 1)
-		u[1] = d1 != 0 ? g1 * d1 : 0;
-	if (order >= 2)
-		u[2] = (d1 != 0 ? g2 * d1 * d1 : 0) + (d2 != 0 ? g1 * d2 : 0);
-}
-
-static void jet_mul(double *u, const double *v, int order)
-{
-	if (order >= 2)
-		u[2] = u[2] * v[0] + 2 * u[1] * v[1] + u[0] * v[2];
-	if (order >= 1)
-		u[1] = u[1] * v[0] + u[0] * v[1];
-	u[0] *= v[0];
-}
-
-static void jet_pow(double *a, const double *b, int order)
-{
-	double v = dpower(a[0], b[0]);
-	if (order == 0) {
-		a[0] = v;
-		return;
-	}
-	if (b[1] == 0 && b[2] == 0) {
-		double n = b[0];
-		chain(a, order, v, n == 0 ? 0 : n * dpower(a[0], n - 1),
-			order < 2 || n == 0 || n == 1 ? 0 : n * (n - 1) * dpower(a[0], n - 2));
-		return;
-	}
-	/* a^b = exp(b ln a) */
-	double t[3] = {b[0], b[1], b[2]}, l = log(a[0]);
-	chain(a, order, l, 1 / a[0], -1 / (a[0] * a[0]));
-	jet_mul(t, a, order);
-	chain(t, order, v, v, v);
-	memcpy(a, t, sizeof t);
-}
-
-static void jet_fn(double *u, int fn, int order)
-{
-	double a = u[0], g, h;
-	/* A constant argument, or no derivatives asked: only the value */
-	int o = order && (u[1] != 0 || (order >= 2 && u[2] != 0));
-	switch (fn) {
-	case F_SIN:
-		g = sin(a);
-		chain(u, order, g, o ? cos(a) : 0, -g);
-		break;
-	case F_COS:
-		g = cos(a);
-		chain(u, order, g, o ? -sin(a) : 0, -g);
-		break;
-	case F_TAN:
-		g = tan(a);
-		h = 1 + g * g;
-		chain(u, order, g, h, 2 * g * h);
-		break;
-	case F_ASIN:
-	case F_ACOS:
-		g = fn == F_ASIN ? asin(a) : acos(a);
-		h = o ? 1 / sqrt(1 - a * a) : 0;
-		if (fn == F_ACOS)
-			h = -h;
-		chain(u, order, g, h, o ? a * h / (1 - a * a) : 0);
-		break;
-	case F_ATAN:
-		h = o ? 1 / (1 + a * a) : 0;
-		chain(u, order, atan(a), h, -2 * a * h * h);
-		break;
-	case F_SINH:
-	case F_COSH: {
-		double p = exp(a), m = 1 / p, s = (p - m) / 2, c = (p + m) / 2;
-		if (fn == F_SINH && fabs(a) < 1e-3)
-			s = a * (1 + a * a / 6);        /* p - m would cancel */
-		if (fn == F_SINH)
-			chain(u, order, s, c, s);
-		else
-			chain(u, order, c, s, c);
-		break;
-	}
-	case F_TANH:
-		g = tanh(a);
-		h = 1 - g * g;
-		chain(u, order, g, h, -2 * g * h);
-		break;
-	case F_SQRT:
-		g = sqrt(a);
-		h = o ? 0.5 / g : 0;
-		chain(u, order, g, h, o ? -0.5 * h / a : 0);
-		break;
-	case F_ABS:
-		chain(u, order, fabs(a), a < 0 ? -1 : a > 0 ? 1 : NAN, 0);
-		break;
-	case F_LN:
-	case F_LOG:
-		h = fn == F_LN ? 1 : 0.43429448190325182765;
-		chain(u, order, log(a) * h, o ? h / a : 0, o ? -h / (a * a) : 0);
-		break;
-	case F_EXP:
-		g = exp(a);
-		chain(u, order, g, g, g);
-		break;
-	case F_FLOOR:
-		chain(u, order, floor(a), 0, 0);
-		break;
-	case F_CEIL:
-		chain(u, order, ceil(a), 0, 0);
-		break;
-	}
-}
-
-void expr_eval_jet(const expr_t *e, double x, int order, double out[3])
-{
-	double st[EXPR_MAX_STACK][3];
-	int sp = 0;
-	out[0] = out[1] = out[2] = NAN;
-	for (int i = 0; i < e->n; i++) {
-		double *b = sp ? st[sp - 1] : NULL, *a = sp > 1 ? st[sp - 2] : NULL;
-		switch (e->code[i].op) {
-		case OP_CONST:
-			st[sp][0] = e->dval[i];
-			st[sp][1] = st[sp][2] = 0;
-			sp++;
-			break;
-		case OP_X:
-			st[sp][0] = x;
-			st[sp][1] = 1;
-			st[sp][2] = 0;
-			sp++;
-			break;
-		case OP_ADD:
-			for (int k = 0; k <= order; k++)
-				a[k] += b[k];
-			sp--;
-			break;
-		case OP_SUB:
-			for (int k = 0; k <= order; k++)
-				a[k] -= b[k];
-			sp--;
-			break;
-		case OP_MUL:
-			jet_mul(a, b, order);
-			sp--;
-			break;
-		case OP_DIV:
-			if (order == 0)
-				a[0] /= b[0];
-			else {
-				double q = a[0] / b[0], r = 1 / b[0];
-				chain(b, order, r, -r * r, 2 * r * r * r);
-				jet_mul(a, b, order);
-				a[0] = q;       /* correctly rounded, unlike a * (1/b) */
-			}
-			sp--;
-			break;
-		case OP_POW:
-			jet_pow(a, b, order);
-			sp--;
-			break;
-		case OP_NEG:
-			for (int k = 0; k <= order; k++)
-				b[k] = -b[k];
-			break;
-		case OP_SQR:
-			chain(b, order, b[0] * b[0], 2 * b[0], 2);
-			break;
-		case OP_FN:
-			jet_fn(b, e->code[i].fn, order);
-			break;
-		}
-	}
-	if (sp)
-		memcpy(out, st[0], (order + 1) * sizeof(double));
-}
-
-int expr_const(const expr_t *e, double *v)
-{
-	/* folding leaves a single constant when there is no x */
-	if (e->n != 1 || e->code[0].op != OP_CONST)
-		return 0;
-	*v = e->dval[0];
-	return 1;
 }

@@ -2,9 +2,10 @@
 #pragma once
 #include <stdbool.h>
 
-/* The plot's size in pixels */
+/* The plot's size in pixels. plot_w is its width now: less than PLOT_W beside the table. */
 #define PLOT_W 396
 #define PLOT_H 206
+extern int plot_w;
 
 typedef struct {
 	double xmin, xmax, ymin, ymax;
@@ -17,6 +18,8 @@ void view_standard(view_t *v);
 void view_trig(view_t *v);
 /* The y scale made equal to the x scale, around the same centre */
 void view_square(view_t *v);
+/* The finer of the two scales made equal to the other: everything stays in the window */
+void view_square_out(view_t *v);
 
 /* Scale the window by fx and fy around the point (x, y), which stays where it is */
 void view_scale(view_t *v, double x, double y, double fx, double fy);

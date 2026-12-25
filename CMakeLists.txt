@@ -12,6 +12,8 @@ set(SOURCES
   src/ff.c
   src/list.c
   src/graph.c
+  src/plot.c
+  src/eqn.c
   src/view.c
   src/analyze.c
   src/num.c

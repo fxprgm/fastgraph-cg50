@@ -2,8 +2,32 @@
 #include <math.h>
 #include <string.h>
 
-const char *key_text(key_event_t ev, bool fkeys)
+const char *const edit_keys[EDIT_PAGES][6] = {
+	{"abs(", "sqrt(", "pi", "e", "exp(", ">"},
+	{"a", "b", "c", "d", "k", ">"},
+	{"x", "y", "t", "=", ",", ">"},
+	{"|", "<", ">", "{", "}", ">"},
+	{"Y", "'", "floor(", "sinh(", "cosh(", ">"},
+};
+
+const char *key_text(key_event_t ev, const char *const *fkeys)
 {
+	if (ev.alpha) {
+		switch (ev.key) {
+		case KEY_XOT:   return "a";
+		case KEY_LOG:   return "b";
+		case KEY_LN:    return "c";
+		case KEY_SIN:   return "d";
+		case KEY_COS:   return "e";
+		case KEY_COMMA: return "k";
+		case KEY_8:     return "n";
+		case KEY_6:     return "r";
+		case KEY_DIV:   return "t";
+		case KEY_ADD:   return "x";
+		case KEY_SUB:   return "y";
+		}
+		return NULL;
+	}
 	if (ev.shift) {
 		switch (ev.key) {
 		case KEY_SQUARE: return "sqrt(";
@@ -13,6 +37,9 @@ const char *key_text(key_event_t ev, bool fkeys)
 		case KEY_SIN:    return "asin(";
 		case KEY_COS:    return "acos(";
 		case KEY_TAN:    return "atan(";
+		case KEY_MUL:    return "{";
+		case KEY_DIV:    return "}";
+		case KEY_DOT:    return "=";
 		}
 		return NULL;
 	}
@@ -36,6 +63,7 @@ const char *key_text(key_event_t ev, bool fkeys)
 	case KEY_DIV: return "/";
 	case KEY_LEFTP: return "(";
 	case KEY_RIGHTP: return ")";
+	case KEY_COMMA: return ",";
 	case KEY_XOT: return "x";
 	case KEY_SQUARE: return "^2";
 	case KEY_POWER: return "^";
@@ -45,16 +73,8 @@ const char *key_text(key_event_t ev, bool fkeys)
 	case KEY_LN: return "ln(";
 	case KEY_LOG: return "log(";
 	}
-	if (fkeys) {
-		switch (ev.key) {
-		case KEY_F1: return "abs(";
-		case KEY_F2: return "sqrt(";
-		case KEY_F3: return "pi";
-		case KEY_F4: return "e";
-		case KEY_F5: return "exp(";
-		case KEY_F6: return "floor(";
-		}
-	}
+	if (fkeys && ev.key >= KEY_F1 && ev.key <= KEY_F5)
+		return fkeys[ev.key - KEY_F1];
 	return NULL;
 }
 
@@ -86,9 +106,12 @@ void line_type(line_t *l, const char *text)
 	line_move(l, l->cursor + n);
 }
 
-bool line_key(line_t *l, key_event_t ev, bool fkeys)
+bool line_key(line_t *l, key_event_t ev, const char *const *fkeys)
 {
 	const char *t = key_text(ev, fkeys);
+	/* the variable of polar and parametric curves is t */
+	if (ev.key == KEY_XOT && !ev.alpha && !ev.shift && (!strncmp(l->buf, "r=", 2) || !strncmp(l->buf, "xy=", 3)))
+		t = "t";
 	if (t) {
 		line_type(l, t);
 		return true;
@@ -173,7 +196,7 @@ int popup(int tab, const menu_item_t *items, int n)
 		}
 		dupdate();
 		key_event_t ev = getkey_opt(GETKEY_DEFAULT, NULL);
-		int digit = keycode_digit(ev.key);
+		int digit = ev.shift || ev.alpha ? -1 : keycode_digit(ev.key);
 		if (digit >= 0) {
 			int i = (digit + 9) % 10;
 			if (i < n)
@@ -204,7 +227,7 @@ const char *parse_number(const char *text, double *value)
 	if (expr_compile(&e, text, &err, &pos))
 		return err;
 	if (!expr_const(&e, value))
-		return "a number, without x";
+		return "a number expected";
 	if (!isfinite(*value))
 		return "undefined";
 	return NULL;
@@ -232,7 +255,7 @@ bool prompt(const char *label, const char *first, double *value)
 		dupdate();
 
 		key_event_t ev = getkey_opt(GETKEY_DEFAULT | GETKEY_REP_ALL, NULL);
-		if (line_key(&l, ev, false))
+		if (line_key(&l, ev, NULL))
 			continue;
 		if (ev.key == KEY_EXIT)
 			return false;

@@ -1,6 +1,8 @@
 // FastGraph: a function grapher for the fx-CG50 that shows how long each redraw takes.
 
 #include "app.h"
+#include "input.h"
+#include "num.h"
 #include "prof.h"
 #include <gint/gint.h>
 #include <gint/keyboard.h>
@@ -8,7 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
-equation_t eqs[NEQ];
+slider_t sliders[EXPR_PARAMS];
 
 /* Colours that read well on white, in RGB565 (C_RGB takes 0..31 per channel) */
 const uint16_t palette[NCOLORS] = {
@@ -22,20 +24,12 @@ const uint16_t palette[NCOLORS] = {
 	C_RGB(0, 0, 0),    /* black */
 };
 
-void eq_compile(equation_t *e)
-{
-	e->err = NULL;
-	e->errpos = 0;
-	e->ok = e->text[0] && expr_compile(&e->code, e->text, &e->err, &e->errpos) == 0;
-}
-
 static void set(int i, const char *text, int color, int width, bool on)
 {
 	strncpy(eqs[i].text, text, TEXT_MAX);
 	eqs[i].color = color;
 	eqs[i].width = width;
 	eqs[i].on = on;
-	eq_compile(&eqs[i]);
 }
 
 static void defaults(void)
@@ -46,10 +40,15 @@ static void defaults(void)
 	set(3, "4cos(2x)exp(-x^2/30)", 3, 3, true);
 	set(4, "", 4, 2, false);
 	set(5, "", 5, 2, false);
+	for (int i = 0; i < EXPR_PARAMS; i++) {
+		sliders[i] = (slider_t){-5, 5, 0.1};
+		expr_set_param(i, 1);
+	}
 }
 
 /* The equations are kept in a text file in the storage memory, one per line:
-   "<on> <color> <width> <expression>". BFile calls need the OS, hence the world switch. */
+   "<on> <color> <width> <expression>", then the sliders: "<letter> <value> <min> <max> <step>".
+   BFile calls need the OS, hence the world switch. */
 #define CONFIG "/FastGraph.txt"
 
 static int do_load(void)
@@ -70,6 +69,19 @@ static int do_load(void)
 			width = 2;
 		set(i, text, color, width, on != 0);
 	}
+	while (fgets(line, sizeof line, f)) {
+		char c, t[4][24];
+		double x[4];
+		if (sscanf(line, "%c %23s %23s %23s %23s", &c, t[0], t[1], t[2], t[3]) != 5 || !strchr(expr_param_names, c))
+			continue;
+		int i = strchr(expr_param_names, c) - expr_param_names, ok = i < EXPR_PARAMS;
+		for (int k = 0; k < 4 && ok; k++)
+			ok = !parse_number(t[k], &x[k]);
+		if (ok && x[1] < x[2] && x[3] > 0) {
+			expr_set_param(i, x[0]);
+			sliders[i] = (slider_t){x[1], x[2], x[3]};
+		}
+	}
 	fclose(f);
 	return 0;
 }
@@ -81,6 +93,19 @@ static int do_save(void)
 		return -1;
 	for (int i = 0; i < NEQ; i++)
 		fprintf(f, "%d %d %d %s\n", eqs[i].on, eqs[i].color, eqs[i].width, eqs[i].text);
+	for (int i = 0; i < EXPR_PARAMS; i++) {
+		double x[4] = {expr_param[i], sliders[i].min, sliders[i].max, sliders[i].step};
+		fprintf(f, "%c", expr_param_names[i]);
+		for (int k = 0; k < 4; k++) {
+			/* 1.5e-7 is written as the expression parser reads it */
+			char t[32], *e;
+			fmt_sig(t, x[k], 9);
+			if ((e = strchr(t, 'e')))
+				*e = 0;
+			fprintf(f, e ? " %s*10^%s" : " %s", t, e ? e + 1 : "");
+		}
+		fprintf(f, "\n");
+	}
 	fclose(f);
 	return 0;
 }
@@ -102,6 +127,7 @@ int main(void)
 	keydev_set_standard_repeats(keydev_std(), 300 * 1000, 40 * 1000);
 	defaults();
 	config_load();
+	eqs_compile();
 
 	view_t view;
 	view_standard(&view);
@@ -109,6 +135,7 @@ int main(void)
 		list_screen();
 		config_save();
 		graph_screen(&view);
+		config_save();
 	}
 	prof_quit();
 	return 1;

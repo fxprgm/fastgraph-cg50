@@ -31,7 +31,9 @@ static void draw_row(int i, bool selected, const char *buf, int cursor, int scro
 	else
 		drect_border(6, y + 6, 20, y + 20, C_NONE, 2, color);
 
-	char name[5] = {'Y', '1' + i, '=', 0};
+	/* the other kinds have their own left side: r=, xy=, y'= */
+	bool function = !e->text[0] || e->kind == K_FUNCTION;
+	char name[5] = {'Y', '1' + i, function ? '=' : ':', 0};
 	dtext(28, y + 7, e->on ? C_BLACK : C_GREYTXT, name);
 
 	const char *text = buf ? buf : e->text;
@@ -57,7 +59,7 @@ static void draw_row(int i, bool selected, const char *buf, int cursor, int scro
 	dtext(WIDTH_X + 42, y + 7, C_GREYTXT, w);
 }
 
-static void draw(int editing, const char *buf, int cursor, int scroll, const char *msg)
+static void draw(int editing, const char *buf, int cursor, int scroll, const char *msg, const char *hint)
 {
 	dclear(C_WHITE);
 	drect(0, 0, SCREEN_W - 1, TITLE_H - 1, C_TITLE);
@@ -70,37 +72,43 @@ static void draw(int editing, const char *buf, int cursor, int scroll, const cha
 
 	if (msg)
 		dtext(8, MSG_Y, C_RED, msg);
+	else if (hint)
+		dtext(8, MSG_Y, C_GREYTXT, hint);
 	else if (!editing && eqs[sel].err)
 		dprint(8, MSG_Y, C_RED, "Y%d: %s (at %d)", sel + 1, eqs[sel].err, eqs[sel].errpos + 1);
 
-	static const char *list_keys[6] = {"COLOR", "WIDTH", "ON/OFF", "CLEAR", "", "DRAW"};
-	static const char *edit_keys[6] = {"abs(", "sqrt(", "pi", "e", "exp(", "floor("};
-	fkey_bar(editing ? edit_keys : list_keys);
+	static const char *const list_keys[6] = {"COLOR", "WIDTH", "ON/OFF", "CLEAR", "TYPE", "DRAW"};
+	fkey_bar(editing ? edit_keys[editing - 1] : list_keys);
 	dupdate();
 }
 
-/* Edits row sel, starting from text (and typing first if given). */
-static void edit(const char *text, const char *first)
+/* Edits row sel, starting from text (and typing first if given). hint: how to write it, or NULL */
+static void edit(const char *text, const char *first, const char *hint)
 {
 	line_t l;
 	line_set(&l, text, TEXT_CHARS);
 	if (first)
 		line_type(&l, first);
 	const char *msg = NULL;
+	int page = 0;
 
 	for (;;) {
-		draw(1, l.buf, l.cursor, l.scroll, msg);
+		draw(1 + page, l.buf, l.cursor, l.scroll, msg, hint);
 		msg = NULL;
 
 		key_event_t ev = getkey_opt(GETKEY_DEFAULT | GETKEY_REP_ALL, NULL);
-		if (line_key(&l, ev, true))
+		if (line_key(&l, ev, edit_keys[page]))
 			continue;
+		if (ev.key == KEY_F6) {
+			page = (page + 1) % EDIT_PAGES;
+			continue;
+		}
 		if (ev.key == KEY_EXIT)
 			return;
 		if (ev.key == KEY_EXE) {
 			equation_t *e = &eqs[sel];
 			strcpy(e->text, l.buf);
-			eq_compile(e);
+			eqs_compile();
 			if (e->text[0] && !e->ok) {
 				line_move(&l, e->errpos);
 				msg = e->err;
@@ -112,16 +120,36 @@ static void edit(const char *text, const char *first)
 	}
 }
 
+/* The kinds of curve: a choice starts a new equation with its left side, and an example */
+static void type_menu(void)
+{
+	static const menu_item_t items[] = {
+		{"Function y=f(x)", NULL, -1, 0}, {"Polar r=f(t)", NULL, -1, 0}, {"Parametric x(t),y(t)", NULL, -1, 0},
+		{"Relation = < >", NULL, -1, 0}, {"Slope field y'=f(x,y)", NULL, -1, 0},
+	};
+	static const char *const start[][2] = {
+		{"", "a*sin(x)   x^2|0<x<3   {1,2,3}x   Y1'"},
+		{"r=", "r=2cos(3t)     r=t|0<t<6pi"},
+		{"xy=", "xy=3cos(t),2sin(t)     ...|0<t<pi"},
+		{"", "x^2+y^2=9     y<sin(x)"},
+		{"y'=", "y'=x-y     y'=x-y|0,1 through (0,1)"},
+	};
+	fkey_tab(4, "TYPE", true);
+	int k = popup(4, items, 5);
+	if (k >= 0)
+		edit(start[k][0], NULL, start[k][1]);
+}
+
 void list_screen(void)
 {
 	for (;;) {
-		draw(0, NULL, 0, 0, NULL);
+		draw(0, NULL, 0, 0, NULL, NULL);
 		key_event_t ev = getkey_opt(GETKEY_DEFAULT, NULL);
 		equation_t *e = &eqs[sel];
-		const char *t = key_text(ev, false);
+		const char *t = key_text(ev, NULL);
 		/* typing on a row starts a new expression; F-keys are the list's own here */
 		if (t) {
-			edit("", t);
+			edit("", t, NULL);
 			continue;
 		}
 		switch (ev.key) {
@@ -132,7 +160,7 @@ void list_screen(void)
 			sel = (sel + 1) % NEQ;
 			break;
 		case KEY_EXE:
-			edit(e->text, NULL);
+			edit(e->text, NULL, NULL);
 			break;
 		case KEY_F1:
 			e->color = (e->color + (ev.shift ? NCOLORS - 1 : 1)) % NCOLORS;
@@ -151,7 +179,10 @@ void list_screen(void)
 		case KEY_DEL:
 			e->text[0] = 0;
 			e->on = false;
-			eq_compile(e);
+			eqs_compile();
+			break;
+		case KEY_F5:
+			type_menu();
 			break;
 		case KEY_F6:
 			return;

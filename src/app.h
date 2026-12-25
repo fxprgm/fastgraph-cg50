@@ -3,26 +3,18 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <gint/display.h>
-#include "expr.h"
+#include "eqn.h"
 #include "view.h"
 
-#define NEQ 6
-#define TEXT_MAX 60
 #define NCOLORS 8
 #define WIDTH_MAX 6
 
+/* A parameter's slider; its value is expr_param[] */
 typedef struct {
-	char text[TEXT_MAX + 1];
-	int color;      /* index into palette[] */
-	int width;      /* line thickness in pixels, 1..WIDTH_MAX */
-	bool on;
-	bool ok;        /* compiled without error */
-	expr_t code;
-	const char *err;
-	int errpos;
-} equation_t;
+	double min, max, step;
+} slider_t;
 
-extern equation_t eqs[NEQ];
+extern slider_t sliders[EXPR_PARAMS];
 extern const uint16_t palette[NCOLORS];
 extern font_t font_8x13b;
 
@@ -38,7 +30,6 @@ extern font_t font_8x13b;
 #define C_GREYTXT C_RGB(16, 16, 16)
 #define C_FKEY    C_RGB(6, 8, 12)
 
-void eq_compile(equation_t *e);
 void config_load(void);
 void config_save(void);
 

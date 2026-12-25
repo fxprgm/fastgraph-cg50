@@ -1,25 +1,19 @@
 # What's next
 
-Features chosen from the graph apps of the TI-Nspire CX II and the HP Prime.
+The features chosen from the graph apps of the TI-Nspire CX II and the HP Prime are all in: menus,
+trace, points of interest, analysis, zooms, sliders, references and derivatives, limits, families,
+tables, tangents, polar and parametric curves, relations and inequalities, slope fields.
 
-**Done:** the menus, trace, points of interest, analysis (root, min/max, intersection,
-inflection, slope, area) and the zooms. Tested on a computer and in an emulator; still to try on
-a real calculator, where the README's speed table should be measured again (the plot code is
-unchanged).
+**To do on a real calculator** (tested so far on a computer and in an emulator)
 
-**Next**
+- Measure the README's speed table again.
+- See how sliders, trace and the coarse-then-fine drawing of relations feel.
 
-1. Sliders: parameters in expressions (`a*sin(b*x+c)`) changed with the arrows while the graph
-   redraws, and animated. (Letters need the ALPHA layer in the editor.)
-2. Richer expressions: `Y1` inside another equation, derivatives as curves (the exact ones of
-   `expr_eval_jet`), a limited domain, families such as `{1,2,3}*x^2`.
-3. A table beside the graph, linked to the trace cursor.
-4. The tangent line at the cursor, with its equation.
+**Ideas**
 
-**Later**
-
-5. Parametric and polar curves.
-6. Implicit graphs and inequalities (`x^2+y^2=9`), drawn coarsely first and then refined.
-7. Slope fields (`y'=f(x,y)`) with a solution from a chosen point.
+- Points of interest and intersections for polar and parametric curves and relations.
+- A second solution on a slope field; choosing which field "Solution of y'" changes when there
+  are several (it takes the first one).
+- Faster relations: `y<sin(x)` evaluates sin(x) again for every row of the grid.
 
 Left out: 3D, geometry, statistics plots, conic analysis, sequences.
